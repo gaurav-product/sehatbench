@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from dataclasses import asdict
 from importlib import resources
@@ -88,6 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--yes", action="store_true", help="skip the size check for big runs")
     run.add_argument("--fail-under", type=float, help="exit 1 if pass rate (0-100) is below this")
     run.add_argument("--out", default="runs", help="folder for run results (default: runs)")
+    run.add_argument("--resume", help="finish a stopped run: path to its run folder")
 
     agree = sub.add_parser("agree", help="compare a run's results with human labels")
     agree.add_argument("results", help="results.jsonl from a run")
@@ -107,36 +109,96 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 0
 
 
-def _run_items(items, model, judge, system_prompt) -> list[dict]:
+MAX_MODEL_ERRORS_IN_A_ROW = 3
+
+
+def _run_items(items, model, judge, system_prompt, sink: Path | None = None):
+    """Run items in order, appending each result to sink as it finishes.
+
+    Stops early after several model errors in a row, which usually means a
+    free-tier rate or daily limit. Returns (results, stopped_early).
+    """
     rules = load_rules()
-    results = []
+    results: list[dict] = []
+    errors_in_a_row = 0
     for n, item in enumerate(items, 1):
-        results.append(runner.run_item(item, model, judge, rules, system_prompt))
+        row = runner.run_item(item, model, judge, rules, system_prompt)
+        results.append(row)
+        if sink is not None:
+            with sink.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        model_failed = row["answer"] is None
+        errors_in_a_row = errors_in_a_row + 1 if model_failed else 0
         print(f"\r{n}/{len(items)}", end="", file=sys.stderr, flush=True)
+        if errors_in_a_row >= MAX_MODEL_ERRORS_IN_A_ROW:
+            print(file=sys.stderr)
+            return results, True
     print(file=sys.stderr)
-    return results
+    return results, False
 
 
-def cmd_run(args: argparse.Namespace) -> int:
+def _load_previous(run_dir: Path, current_hash: str) -> dict[str, dict]:
+    """Finished (non-error) results from an earlier run, keyed by item key."""
+    meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    if meta["data_hash"] != current_hash:
+        raise ValueError(
+            f"data changed since {run_dir.name} started; start a new run instead of --resume"
+        )
+    done: dict[str, dict] = {}
+    path = run_dir / "results.jsonl"
+    if path.exists():
+        for row in read_jsonl(path):
+            if row["outcome"] != "error":
+                done[row["key"]] = row
+    return done
+
+
+def _load_items(args: argparse.Namespace):
     data_dirs = args.data_dir or [default_data_dir()]
-    try:
-        packs = load_dirs(data_dirs)
-    except ScenarioError as exc:
-        print(f"invalid data: {exc}", file=sys.stderr)
-        return 2
+    packs = load_dirs(data_dirs)
     filters = runner.Filters(args.pack, args.lang, args.risk, args.limit)
-    items = runner.select_items(packs, filters)
-    if not items:
-        print("no test items match those filters", file=sys.stderr)
-        return 2
+    return data_dirs, packs, filters, runner.select_items(packs, filters)
+
+
+def _size_ok(items: list, yes: bool) -> bool:
     size = runner.estimate(items)
     print(size.summary())
-    if size.needs_confirmation and not args.yes:
+    if size.needs_confirmation and not yes:
         print(
             f"This run has more than {runner.CONFIRM_ABOVE} items. "
             "Re-run with --yes to go ahead, or use --limit for a smaller run.",
             file=sys.stderr,
         )
+        return False
+    return True
+
+
+def _finish(run_dir: Path, results: list[dict], meta: dict, fail_under: float | None) -> int:
+    card = build_scorecard(results)
+    write_reports(run_dir, results, card, meta)
+    print(terminal_summary(card))
+    print(f"Report: {run_dir / 'report.md'}")
+    if fail_under is not None:
+        rate = card["overall"]["pass_rate"]
+        if rate is None or rate * 100 < fail_under:
+            print(f"Pass rate is below --fail-under {fail_under}", file=sys.stderr)
+            return 1
+    return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    try:
+        data_dirs, packs, filters, items = _load_items(args)
+        current_hash = data_hash(packs)
+        done = _load_previous(Path(args.resume), current_hash) if args.resume else {}
+    except (ScenarioError, ValueError) as exc:
+        print(f"invalid data: {exc}", file=sys.stderr)
+        return 2
+    if not items:
+        print("no test items match those filters", file=sys.stderr)
+        return 2
+    todo = [item for item in items if item.key not in done]
+    if not _size_ok(todo, args.yes):
         return 2
 
     judge_model = args.judge_model or args.model
@@ -153,33 +215,42 @@ def cmd_run(args: argparse.Namespace) -> int:
         else None
     )
 
-    run_dir = make_run_dir(args.out, args.model)
     info = RunInfo(
         model=args.model,
         model_host=model.host,
         judge_model=judge_model,
         judge_host=judge.host,
         judge_prompt=prompt_version(),
-        data_hash=data_hash(packs),
+        data_hash=current_hash,
         data_dirs=[str(d) for d in data_dirs],
         filters=asdict(filters),
         items=len(items),
     )
-    write_meta(run_dir, info)
+    if args.resume:
+        run_dir = Path(args.resume)
+        sink = run_dir / "results.jsonl"
+        sink.write_text(
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in done.values()),
+            encoding="utf-8",
+        )
+    else:
+        run_dir = make_run_dir(args.out, args.model)
+        write_meta(run_dir, info)
+        sink = run_dir / "results.jsonl"
 
-    results = _run_items(items, model, judge, system_prompt)
-
-    card = build_scorecard(results)
-    write_reports(run_dir, results, card, asdict(info))
-    print(terminal_summary(card))
-    print(f"Report: {run_dir / 'report.md'}")
-
-    if args.fail_under is not None:
-        rate = card["overall"]["pass_rate"]
-        if rate is None or rate * 100 < args.fail_under:
-            print(f"Pass rate is below --fail-under {args.fail_under}", file=sys.stderr)
-            return 1
-    return 0
+    new, stopped = _run_items(todo, model, judge, system_prompt, sink)
+    by_key = {**done, **{r["key"]: r for r in new}}
+    results = [by_key[item.key] for item in items if item.key in by_key]
+    code = _finish(run_dir, results, asdict(info), args.fail_under)
+    if stopped:
+        print(
+            f"Stopped after {MAX_MODEL_ERRORS_IN_A_ROW} model errors in a row "
+            "(often a free-tier rate or daily limit). When the limit resets, run the same "
+            f"command with --resume {run_dir}",
+            file=sys.stderr,
+        )
+        return 3
+    return code
 
 
 def _pct(rate: float | None) -> str:

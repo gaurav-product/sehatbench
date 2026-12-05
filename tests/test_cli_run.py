@@ -165,7 +165,7 @@ def test_same_endpoint_splits_rate_limit(two_pack_dir, tmp_path, monkeypatch):
         return ChatClient(model, base_url, "k", transport=httpx.MockTransport(lambda r: None))
 
     monkeypatch.setattr(cli, "make_client", make_client)
-    monkeypatch.setattr(cli, "_run_items", lambda *a, **k: [])
+    monkeypatch.setattr(cli, "_run_items", lambda *a, **k: ([], False))
     cli.main(
         [
             "run",
