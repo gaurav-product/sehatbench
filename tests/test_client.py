@@ -130,3 +130,21 @@ def test_rpm_spaces_calls():
     for _ in range(3):
         client.chat([{"role": "user", "content": "x"}])
     assert sleeps == [2.0, 2.0]
+
+
+def test_temperature_can_be_left_out():
+    seen = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        return ok()
+
+    client = ChatClient(
+        model="claude-x",
+        base_url="https://api.anthropic.com/v1",
+        api_key="k",
+        transport=httpx.MockTransport(handler),
+        temperature=None,
+    )
+    client.chat([{"role": "user", "content": "x"}])
+    assert "temperature" not in seen["body"]

@@ -17,6 +17,8 @@ class Preset:
     key_env: str | None
     rpm: int | None
     key_page: str
+    # Newer Claude models reject temperature below 1, so the Claude preset leaves it out.
+    send_temperature: bool = True
 
 
 PRESETS: dict[str, Preset] = {
@@ -33,6 +35,14 @@ PRESETS: dict[str, Preset] = {
         "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", 15, "https://openrouter.ai/keys"
     ),
     "ollama": Preset("http://localhost:11434/v1", None, None, "https://ollama.com/download"),
+    # Paid API, billed through the Claude Console; not covered by a claude.ai plan.
+    "anthropic": Preset(
+        "https://api.anthropic.com/v1",
+        "ANTHROPIC_API_KEY",
+        None,
+        "https://platform.claude.com",
+        send_temperature=False,
+    ),
 }
 
 
@@ -41,6 +51,7 @@ class Endpoint:
     base_url: str
     key_env: str | None
     rpm: int | None
+    temperature: float | None = 0
 
 
 def resolve(
@@ -53,6 +64,7 @@ def resolve(
             base_url or preset.base_url,
             key_env or preset.key_env,
             rpm if rpm is not None else preset.rpm,
+            0 if preset.send_temperature else None,
         )
     if not base_url:
         raise ValueError("give --provider or --base-url")

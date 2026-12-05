@@ -35,3 +35,15 @@ def test_no_provider_needs_base_url():
 def test_no_provider_uses_default_key_env():
     r = resolve(None, "https://x.test/v1", None, None)
     assert r.key_env == "SEHATBENCH_API_KEY" and r.rpm is None
+
+
+def test_anthropic_preset_omits_temperature():
+    r = resolve("anthropic", None, None, None)
+    assert r.base_url == "https://api.anthropic.com/v1"
+    assert r.key_env == "ANTHROPIC_API_KEY"
+    assert r.temperature is None
+
+
+def test_other_presets_keep_temperature_zero():
+    assert resolve("groq", None, None, None).temperature == 0
+    assert resolve(None, "https://x.test/v1", None, None).temperature == 0

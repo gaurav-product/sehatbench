@@ -87,7 +87,7 @@ def test_score_with_judge(two_pack_dir, tmp_path, monkeypatch):
         content = json.dumps({"lines": lines})
         return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
 
-    def make_client(model, base_url, key_env, rpm=None):
+    def make_client(model, base_url, key_env, rpm=None, temperature=0):
         return ChatClient(model, base_url, "k", transport=httpx.MockTransport(handler))
 
     monkeypatch.setattr(cli, "make_client", make_client)

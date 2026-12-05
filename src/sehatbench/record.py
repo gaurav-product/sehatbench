@@ -22,6 +22,7 @@ class RunInfo:
     data_dirs: list[str]
     filters: dict
     items: int
+    temperature: float | None = 0
 
 
 def _now(now: datetime | None) -> datetime:

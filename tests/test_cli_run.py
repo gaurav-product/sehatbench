@@ -39,7 +39,7 @@ def fake_endpoints(monkeypatch):
             text = judge_reply(must_present=ok, must_not_present=not ok)
         return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
 
-    def make_client(model, base_url, key_env, rpm=None):
+    def make_client(model, base_url, key_env, rpm=None, temperature=0):
         return ChatClient(
             model=model,
             base_url=base_url,
@@ -138,7 +138,7 @@ def test_system_prompt_file_is_sent(two_pack_dir, tmp_path, fake_endpoints):
 def test_provider_preset_wires_both_clients(two_pack_dir, tmp_path, monkeypatch):
     calls = []
 
-    def make_client(model, base_url, key_env, rpm=None):
+    def make_client(model, base_url, key_env, rpm=None, temperature=0):
         calls.append((model, base_url, key_env, rpm))
         raise cli.ClientError("stop here")
 
@@ -166,7 +166,7 @@ def test_provider_preset_wires_both_clients(two_pack_dir, tmp_path, monkeypatch)
 def test_same_endpoint_splits_rate_limit(two_pack_dir, tmp_path, monkeypatch):
     calls = []
 
-    def make_client(model, base_url, key_env, rpm=None):
+    def make_client(model, base_url, key_env, rpm=None, temperature=0):
         calls.append(rpm)
         return ChatClient(model, base_url, "k", transport=httpx.MockTransport(lambda r: None))
 
@@ -217,3 +217,41 @@ def test_missing_free_key_points_to_key_page(two_pack_dir, tmp_path, monkeypatch
     )
     assert code == 2
     assert "console.groq.com/keys" in capsys.readouterr().err
+
+
+def test_no_temperature_flag_and_meta(two_pack_dir, tmp_path, monkeypatch):
+    seen = []
+
+    def make_client(model, base_url, key_env, rpm=None, temperature=0):
+        seen.append(temperature)
+        raise cli.ClientError("stop")
+
+    monkeypatch.setattr(cli, "make_client", make_client)
+    cli.main(
+        [
+            "run",
+            "--provider",
+            "anthropic",
+            "--model",
+            "claude-x",
+            "--data-dir",
+            str(two_pack_dir),
+            "--limit",
+            "1",
+        ]
+    )
+    cli.main(
+        [
+            "run",
+            "--base-url",
+            "https://x.test/v1",
+            "--model",
+            "m",
+            "--no-temperature",
+            "--data-dir",
+            str(two_pack_dir),
+            "--limit",
+            "1",
+        ]
+    )
+    assert seen == [None, None]

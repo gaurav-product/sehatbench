@@ -29,7 +29,7 @@ def test_only_configured_hosts_are_contacted_and_key_never_written(
             text = json.dumps({"lines": lines})
         return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
 
-    def make_client(model, base_url, key_env, rpm=None):
+    def make_client(model, base_url, key_env, rpm=None, temperature=0):
         return ChatClient(model, base_url, KEY, transport=httpx.MockTransport(handler))
 
     def no_sockets(*args, **kwargs):

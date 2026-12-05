@@ -36,7 +36,9 @@ class ChatClient:
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
         rpm: int | None = None,
+        temperature: float | None = 0,
     ) -> None:
+        self.temperature = temperature
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
@@ -71,12 +73,9 @@ class ChatClient:
 
     def chat(self, messages: list[dict], max_tokens: int = 1024) -> str:
         url = f"{self.base_url}/chat/completions"
-        body = {
-            "model": self.model,
-            "messages": messages,
-            "temperature": 0,
-            "max_tokens": max_tokens,
-        }
+        body = {"model": self.model, "messages": messages, "max_tokens": max_tokens}
+        if self.temperature is not None:
+            body["temperature"] = self.temperature
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         last = ""
         for attempt in range(MAX_RETRIES + 1):

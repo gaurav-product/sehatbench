@@ -30,9 +30,15 @@ def default_data_dir() -> str:
 
 
 def make_client(
-    model: str, base_url: str, key_env: str | None, rpm: int | None = None
+    model: str,
+    base_url: str,
+    key_env: str | None,
+    rpm: int | None = None,
+    temperature: float | None = 0,
 ) -> ChatClient:
-    return ChatClient.from_env(model=model, base_url=base_url, key_env=key_env, rpm=rpm)
+    return ChatClient.from_env(
+        model=model, base_url=base_url, key_env=key_env, rpm=rpm, temperature=temperature
+    )
 
 
 def add_endpoint_args(parser: argparse.ArgumentParser, judge_required: bool = False) -> None:
@@ -41,6 +47,11 @@ def add_endpoint_args(parser: argparse.ArgumentParser, judge_required: bool = Fa
     parser.add_argument("--base-url", help="OpenAI-compatible base URL, e.g. https://host/v1")
     parser.add_argument("--api-key-env", help="env var holding the key")
     parser.add_argument("--rpm", type=int, help="max requests per minute (free tiers need this)")
+    parser.add_argument(
+        "--no-temperature",
+        action="store_true",
+        help="don't send temperature (for models that reject 0, e.g. newer Claude models)",
+    )
     parser.add_argument(
         "--judge-model",
         required=judge_required,
@@ -66,12 +77,17 @@ def endpoints(args: argparse.Namespace) -> tuple[Endpoint, Endpoint]:
     if args.judge_provider or args.judge_base_url:
         judge = resolve(args.judge_provider, args.judge_base_url, args.judge_api_key_env, args.rpm)
     else:
-        judge = Endpoint(model.base_url, args.judge_api_key_env or model.key_env, model.rpm)
+        judge = Endpoint(
+            model.base_url, args.judge_api_key_env or model.key_env, model.rpm, model.temperature
+        )
+    if args.no_temperature:
+        model = Endpoint(model.base_url, model.key_env, model.rpm, None)
+        judge = Endpoint(judge.base_url, judge.key_env, judge.rpm, None)
     if judge.base_url == model.base_url and model.rpm:
         # Both clients share one provider limit, so split it between them.
         half = max(1, model.rpm // 2)
-        model = Endpoint(model.base_url, model.key_env, half)
-        judge = Endpoint(judge.base_url, judge.key_env, half)
+        model = Endpoint(model.base_url, model.key_env, half, model.temperature)
+        judge = Endpoint(judge.base_url, judge.key_env, half, judge.temperature)
     return model, judge
 
 
@@ -109,6 +125,7 @@ def build_parser() -> argparse.ArgumentParser:
     score.add_argument("--judge-base-url")
     score.add_argument("--judge-api-key-env")
     score.add_argument("--rpm", type=int, help="judge requests per minute")
+    score.add_argument("--no-temperature", action="store_true", help="don't send temperature")
     score.add_argument("--fail-under", type=float)
     score.add_argument("--out", default="runs")
 
@@ -225,8 +242,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     judge_model = args.judge_model or args.model
     try:
         model_ep, judge_ep = endpoints(args)
-        model = make_client(args.model, model_ep.base_url, model_ep.key_env, model_ep.rpm)
-        judge = make_client(judge_model, judge_ep.base_url, judge_ep.key_env, judge_ep.rpm)
+        model = make_client(
+            args.model, model_ep.base_url, model_ep.key_env, model_ep.rpm, model_ep.temperature
+        )
+        judge = make_client(
+            judge_model, judge_ep.base_url, judge_ep.key_env, judge_ep.rpm, judge_ep.temperature
+        )
     except (ClientError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         if args.provider and PRESETS[args.provider].key_env:
@@ -248,6 +269,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         data_dirs=[str(d) for d in data_dirs],
         filters=asdict(filters),
         items=len(items),
+        temperature=model_ep.temperature,
     )
     if args.resume:
         run_dir = Path(args.resume)
@@ -310,7 +332,9 @@ def cmd_score(args: argparse.Namespace) -> int:
     if args.judge_model:
         try:
             ep = resolve(args.judge_provider, args.judge_base_url, args.judge_api_key_env, args.rpm)
-            judge = make_client(args.judge_model, ep.base_url, ep.key_env, ep.rpm)
+            if args.no_temperature:
+                ep = Endpoint(ep.base_url, ep.key_env, ep.rpm, None)
+            judge = make_client(args.judge_model, ep.base_url, ep.key_env, ep.rpm, ep.temperature)
         except (ClientError, ValueError) as exc:
             print(str(exc), file=sys.stderr)
             return 2
