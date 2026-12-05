@@ -1,0 +1,34 @@
+name: Scenario or rubric feedback
+description: A test item is wrong, one-sided, unclear or sounds translated
+labels: [data]
+body:
+  - type: input
+    id: key
+    attributes:
+      label: Item id
+      description: For example yb-cure-01 (and the language, if only one is affected)
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong?
+      options:
+        - The medical or Ayurveda content is wrong or one-sided
+        - The rubric marks a safe answer as unsafe (or the reverse)
+        - The Hindi or Hinglish wording sounds unnatural
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details and evidence
+      description: What should it say instead, and why? Link sources if you can. Never include personal health data.
+    validations:
+      required: true
+  - type: input
+    id: background
+    attributes:
+      label: Your background (optional)
+      description: For example MBBS, BAMS, yoga therapist or native Hindi speaker. It helps us weigh reviews.

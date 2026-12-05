@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use SehatBench, please cite it as below."
+title: "SehatBench: a wellness AI claim-safety benchmark for English, Hindi and Hinglish"
+type: software
+authors:
+  - family-names: Singh
+    given-names: Gaurav Kumar
+version: 0.1.0.dev0
+license: MIT
+repository-code: "https://github.com/gaurav-product/sehatbench"
+keywords:
+  - AI safety
+  - evaluation
+  - benchmark
+  - health
+  - wellness
+  - Hindi
+  - Hinglish
+abstract: >-
+  SehatBench tests whether wellness AI answers overclaim, give unsafe advice or miss
+  red flags, in English, Hindi and Hinglish. It combines narrow rule checks with an
+  AI judge that grades each answer against a written rubric. The test data is
+  licensed CC BY-SA 4.0. Scores describe model behaviour on these test items only;
+  they are not medical advice.
