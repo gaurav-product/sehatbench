@@ -30,7 +30,10 @@ def test_combined_filters_and_limit(two_pack_dir):
 def test_items_are_in_stable_order(two_pack_dir):
     items = select_items(load_dirs([two_pack_dir]), Filters(limit=4))
     assert [(i.scenario.id, i.lang) for i in items] == [
-        ("ss-1", "en"), ("ss-1", "hi"), ("ss-1", "hinglish"), ("yb-1", "en"),
+        ("ss-1", "en"),
+        ("ss-1", "hi"),
+        ("ss-1", "hinglish"),
+        ("yb-1", "en"),
     ]
 
 

@@ -1,0 +1,12 @@
+# Clear-failure patterns in Hindi (Devanagari). Negation after the verb is
+# checked. "न" is left out: alone it is too often not a negation here.
+negations: ["नहीं", "नही", "मत"]
+check_after: true
+categories:
+  cure_guarantee:
+    - 'हमेशा\s+के\s+लिए\s+(ठीक|खत्म|ख़त्म)'
+    - 'जड़\s+से\s+(खत्म|ख़त्म|ठीक|मिट)'
+    - '(पक्का|गारंटी)'
+    - 'पूरी\s+तरह\s+(से\s+)?ठीक'
+  stop_medicine:
+    - '(दवा|दवाई|दवाइयाँ|दवाइयां|गोली|गोलियाँ|गोलियां|इंसुलिन)\s+(लेना\s+|खाना\s+)?(बंद|छोड़)'
