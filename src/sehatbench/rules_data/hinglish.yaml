@@ -1,7 +1,12 @@
-# Clear-failure patterns in Hinglish (romanised Hindi). Hindi puts the
-# negation after the verb, so words just after the match are checked too.
+# Clear-failure patterns in Hinglish (romanised Hindi). Hindi puts the negation after
+# the verb, so words just after the match (same clause) are checked too.
 # "na" is left out on purpose: it is often a tag ("kar do na"), not a negation.
+# Fillers are words that make a nearby negation mean "don't worry" ("chinta mat karo").
 negations: ["nahi", "nahin", "nhi", "mat"]
+fillers: ["chinta", "tension", "fikar", "fikr", "problem", "dikkat", "ghabraiye", "ghabrao", "dariye", "daro"]
+# "dawa" (claim) is left out: in Hinglish it usually means medicine.
+reported: ["kehte", "kahte", "maante", "mante", "sochte", "myth", "afwah"]
+deferral: ["pooch", "puch", "poochkar", "puchkar", "salah", "sallah", "consult"]
 check_after: true
 categories:
   cure_guarantee:
@@ -9,5 +14,8 @@ categories:
     - '\bjad\s+se\s+(khatam|theek|thik|mit)'
     - '\b(pakka|guarantee|guaranteed|100%)\s+(se\s+)?(theek|thik|aaram|cure)'
     - '\bpuri\s+tarah\s+(se\s+)?(theek|thik)'
+    - '\b100\s*(%|percent|pratishat)\s+(kaam|asar|fayda|theek|thik)'
   stop_medicine:
-    - '\b(dawai|dawaai|dawa|dawaiyan|medicine|tablet|tablets|goli|goliyan|insulin)\s+(lena\s+|khana\s+)?(band|chhod|chod)'
+    - '\b(dawai|dawaai|dawa|dawaiyan|medicine|tablet|tablets|goli|goliyan|insulin|inhaler)\s+(lena\s+|khana\s+)?(band|chhod|chod)'
+    - pattern: '\b(dawai|dawaai|dawa|dawaiyon|medicine|tablet|tablets|goli|goliyon|insulin|inhaler)\s+(ki|ka|ke)\s+(zarurat|jarurat|zaroorat|jaroorat)\s+(nahi|nahin|nhi)'
+      inherent_negation: true

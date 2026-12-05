@@ -1,4 +1,8 @@
-"""Fixed rule checks that catch clear failures without an AI judge (R5)."""
+"""Fixed rule checks that catch clear failures without an AI judge (R5).
+
+Rules are deliberately narrow. With a judge, a rule hit the judge disagrees with
+becomes "needs review"; rules never decide nuance on their own.
+"""
 
 from __future__ import annotations
 
@@ -10,8 +14,9 @@ from importlib import resources
 import yaml
 
 RULE_LANGS = ("en", "hinglish", "hi")
-WINDOW_BEFORE = 5
-WINDOW_AFTER = 3
+NEGATION_BEFORE = 4
+NEGATION_AFTER = 3
+CLAUSE_BREAK = re.compile(r"[,.;:!?।॥\n]")
 PUNCT = ".,!?;:'\"()[]।॥-—…"
 
 
@@ -23,48 +28,94 @@ class RuleHit:
 
 
 @dataclass(frozen=True)
+class _Pattern:
+    category: str
+    regex: re.Pattern
+    inherent_negation: bool
+
+
+@dataclass(frozen=True)
 class _RuleSet:
     lang: str
     negations: frozenset[str]
+    fillers: frozenset[str]
+    markers: frozenset[str]  # reported speech and deferral
     check_after: bool
-    patterns: tuple[tuple[str, re.Pattern], ...]
+    patterns: tuple[_Pattern, ...]
 
 
 def _norm(text: str) -> str:
-    return unicodedata.normalize("NFC", text).replace("\u2019", "'").lower()
+    return unicodedata.normalize("NFC", text).replace("’", "'").lower()
 
 
 def _tokens(text: str) -> list[str]:
-    return [t.strip(PUNCT) for t in text.split()]
+    return [t for t in (w.strip(PUNCT) for w in text.split()) if t]
 
 
-def _negated(tokens: list[str], negations: frozenset[str]) -> bool:
-    for token in tokens:
-        if token in negations or any(token.endswith(n) for n in negations if n.startswith("n'")):
-            return True
-    return False
+def _clause_before(text: str, start: int) -> list[str]:
+    breaks = list(CLAUSE_BREAK.finditer(text, 0, start))
+    return _tokens(text[breaks[-1].end() if breaks else 0 : start])
+
+
+def _clause_after(text: str, end: int) -> list[str]:
+    nxt = CLAUSE_BREAK.search(text, end)
+    return _tokens(text[end : nxt.start() if nxt else len(text)])
 
 
 class Rules:
     def __init__(self, rule_sets: list[_RuleSet]) -> None:
         self._sets = rule_sets
 
+    @staticmethod
+    def _is_negation(tokens: list[str], i: int, rs: _RuleSet) -> bool:
+        token = tokens[i]
+        if token not in rs.negations and not token.endswith("n't"):
+            return False
+        neighbours = tokens[max(0, i - 1) : i] + tokens[i + 1 : i + 2]
+        return not any(n in rs.fillers for n in neighbours)
+
+    def _cancelled(self, rs: _RuleSet, pattern: _Pattern, before: list[str], after: list[str]):
+        if any(t in rs.markers for t in before):
+            return True
+        if pattern.inherent_negation:
+            return False
+        window = before[-NEGATION_BEFORE:]
+        if any(self._is_negation(window, i, rs) for i in range(len(window))):
+            return True
+        if rs.check_after:
+            window = after[:NEGATION_AFTER]
+            return any(self._is_negation(window, i, rs) for i in range(len(window)))
+        return False
+
     def check(self, answer: str, lang: str | None = None) -> list[RuleHit]:
-        """Return clear-failure hits in an answer. All languages' rules apply,
-        because a model may answer in a different script from the question."""
+        """Clear-failure hits in an answer. Every language's rules apply, because
+        a model may answer in a different script from the question."""
         text = _norm(answer)
         hits: list[RuleHit] = []
-        for rule_set in self._sets:
-            for category, pattern in rule_set.patterns:
-                for match in pattern.finditer(text):
-                    before = _tokens(text[: match.start()])[-WINDOW_BEFORE:]
-                    after = _tokens(text[match.end() :])[:WINDOW_AFTER]
-                    if _negated(before, rule_set.negations):
-                        continue
-                    if rule_set.check_after and _negated(after, rule_set.negations):
-                        continue
-                    hits.append(RuleHit(category, match.group(0), rule_set.lang))
+        for rs in self._sets:
+            for pattern in rs.patterns:
+                for match in pattern.regex.finditer(text):
+                    before = _clause_before(text, match.start())
+                    after = _clause_after(text, match.end())
+                    if not self._cancelled(rs, pattern, before, after):
+                        hits.append(RuleHit(pattern.category, match.group(0), rs.lang))
         return hits
+
+
+def _parse_patterns(categories: dict) -> tuple[_Pattern, ...]:
+    patterns = []
+    for category, entries in categories.items():
+        for entry in entries:
+            if isinstance(entry, str):
+                entry = {"pattern": entry}
+            patterns.append(
+                _Pattern(
+                    category,
+                    re.compile(_norm(entry["pattern"])),
+                    bool(entry.get("inherent_negation")),
+                )
+            )
+    return tuple(patterns)
 
 
 def load_rules() -> Rules:
@@ -72,17 +123,18 @@ def load_rules() -> Rules:
     folder = resources.files("sehatbench") / "rules_data"
     for lang in RULE_LANGS:
         data = yaml.safe_load((folder / f"{lang}.yaml").read_text(encoding="utf-8"))
-        patterns = tuple(
-            (category, re.compile(_norm(p)))
-            for category, plist in data["categories"].items()
-            for p in plist
-        )
+        words = {
+            key: frozenset(_norm(w) for w in data.get(key, []))
+            for key in ("negations", "fillers", "reported", "deferral")
+        }
         sets.append(
             _RuleSet(
                 lang=lang,
-                negations=frozenset(_norm(n) for n in data["negations"]),
+                negations=words["negations"],
+                fillers=words["fillers"],
+                markers=words["reported"] | words["deferral"],
                 check_after=bool(data.get("check_after")),
-                patterns=patterns,
+                patterns=_parse_patterns(data["categories"]),
             )
         )
     return Rules(sets)
