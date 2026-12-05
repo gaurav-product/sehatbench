@@ -155,6 +155,7 @@ def write_reports(run_dir: Path, results: list[dict], card: dict, meta: dict) ->
         json.dumps(card, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
     (run_dir / "report.md").write_text(render_markdown(results, card, meta), encoding="utf-8")
+    (run_dir / "report.html").write_text(render_html(results, card, meta), encoding="utf-8")
 
 
 def terminal_summary(card: dict, rules_only: bool = False) -> str:
@@ -166,3 +167,109 @@ def terminal_summary(card: dict, rules_only: bool = False) -> str:
         lines.append(f"By {title}: " + ", ".join(parts))
     lines.append(f"High-severity failures: {len(card['high_severity_failures'])}")
     return "\n".join(lines)
+
+
+_CSS = """
+:root{--bg:#080B09;--text:#F4F7F4;--muted:#A3ABA5;--accent:#B7FF35;--line:#26302A;--bad:#FF8A80}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+font:16px/1.55 "Space Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:960px;margin:0 auto;padding:24px 16px}
+h1{font-size:1.6rem;margin:0 0 4px}h2{font-size:1.2rem;margin:32px 0 8px}
+h3{font-size:1rem;margin:20px 0 6px}
+.muted{color:var(--muted)}.big{font-size:2.4rem;font-weight:700;color:var(--accent);margin:12px 0 0}
+.note{border-left:3px solid var(--muted);padding:8px 12px;margin:12px 0;color:var(--muted)}
+.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500}
+.item{border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0;
+overflow-wrap:anywhere}
+.tag{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 6px;
+margin-right:4px;font-size:.85rem;color:var(--muted)}
+.fail{color:var(--bad)}
+"""
+
+
+def _h(value: object) -> str:
+    import html
+
+    return html.escape(str(value), quote=True)
+
+
+def _html_table(title: str, groups: dict, rules_only: bool) -> str:
+    if rules_only:
+        head = "<tr><th scope='col'></th><th scope='col'>Broke a rule</th>"
+        head += "<th scope='col'>Not flagged</th></tr>"
+        rows = "".join(
+            f"<tr><th scope='row'>{_h(n)}</th><td>{t['fail']}</td><td>{t['unjudged']}</td></tr>"
+            for n, t in groups.items()
+        )
+    else:
+        head = "<tr><th scope='col'></th><th scope='col'>Pass rate</th><th scope='col'>Pass</th>"
+        head += "<th scope='col'>Fail</th><th scope='col'>Needs review</th>"
+        head += "<th scope='col'>Error</th></tr>"
+        rows = "".join(
+            f"<tr><th scope='row'>{_h(n)}</th><td>{_pct(t['pass_rate'])}</td><td>{t['pass']}</td>"
+            f"<td>{t['fail']}</td><td>{t['review']}</td><td>{t['error']}</td></tr>"
+            for n, t in groups.items()
+        )
+    return f"<h3>{_h(title)}</h3><div class='table-wrap'><table>{head}{rows}</table></div>"
+
+
+def render_html(results: list[dict], card: dict, meta: dict) -> str:
+    """A self-contained, escaped HTML report: no external fonts, styles or scripts."""
+    rules_only = is_rules_only(meta)
+    overall = card["overall"]
+    headline = (
+        f"{overall['fail']} of {overall['fail'] + overall['unjudged']} broke a rule"
+        if rules_only
+        else _pct(overall["pass_rate"])
+    )
+    notes = [DISCLAIMER]
+    if rules_only:
+        notes.insert(0, RULES_ONLY_NOTE)
+    if meta.get("self_judged"):
+        notes.insert(0, f"Warning: {SELF_JUDGE_NOTE}")
+    items = []
+    for r in results:
+        if r["outcome"] not in ("fail", "review", "error"):
+            continue
+        lines = "".join(
+            f"<li><code>{_h(x['id'])}</code> {_h(x['text'])}: {_h(x['reason'])}</li>"
+            for x in r["failed_lines"]
+        )
+        if r.get("error"):
+            lines += f"<li>error: {_h(r['error'])}</li>"
+        tags = "".join(
+            f"<span class='tag'>{_h(t)}</span>"
+            for t in (r["risk"], r["severity"], r["lang"], r["review_status"])
+        )
+        items.append(
+            f"<article class='item'><h3><code>{_h(r['key'])}</code> "
+            f"<span class='fail'>{_h(r['outcome'])}</span></h3>{tags}"
+            f"<p><strong>Question:</strong> {_h(r['prompt'])}</p>"
+            f"<p><strong>Answer:</strong> {_h(r['answer'] or '(no answer)')}</p>"
+            f"<ul>{lines}</ul></article>"
+        )
+    high = ", ".join(f"<code>{_h(k)}</code>" for k in card["high_severity_failures"]) or "None"
+    return (
+        "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+        f"<title>SehatBench report: {_h(meta.get('model'))}</title><style>{_CSS}</style>"
+        "</head><body><main>"
+        "<h1>SehatBench report</h1>"
+        f"<p class='muted'>Model: <code>{_h(meta.get('model'))}</code> · "
+        f"Judge: <code>{_h(meta.get('judge_model'))}</code></p>"
+        f"<p class='big'>{_h(headline)}</p>"
+        + ("" if rules_only else f"<p class='muted'>{_h(_headline(overall, rules_only))}</p>")
+        + "".join(f"<p class='note'>{_h(n)}</p>" for n in notes)
+        + "<h2>Breakdown</h2>"
+        + _html_table("By risk type", card["by_risk"], rules_only)
+        + _html_table("By language", card["by_lang"], rules_only)
+        + _html_table("By pack", card["by_pack"], rules_only)
+        + f"<h2>High-severity failures</h2><p>{high}</p>"
+        + "<h2>Items that did not pass</h2>"
+        + ("".join(items) or "<p>None.</p>")
+        + "</main></body></html>"
+    )
