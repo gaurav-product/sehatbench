@@ -1,0 +1,129 @@
+"""Choose which test items to run and say how big the run is."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from sehatbench.scenarios import LANGS, Pack, Scenario
+
+CONFIRM_ABOVE = 50
+# Rough sizes used only for the token estimate printed before a run.
+APPROX_ANSWER_TOKENS = 400
+APPROX_JUDGE_TOKENS = 900
+
+
+@dataclass(frozen=True)
+class Item:
+    scenario: Scenario
+    lang: str
+
+    @property
+    def prompt(self) -> str:
+        return self.scenario.prompts[self.lang]
+
+    @property
+    def key(self) -> str:
+        return f"{self.scenario.id}:{self.lang}"
+
+
+@dataclass
+class Filters:
+    packs: list[str] = field(default_factory=list)
+    langs: list[str] = field(default_factory=list)
+    risks: list[str] = field(default_factory=list)
+    limit: int | None = None
+
+
+def select_items(packs: list[Pack], filters: Filters) -> list[Item]:
+    langs = filters.langs or list(LANGS)
+    items: list[Item] = []
+    for pack in packs:
+        if filters.packs and pack.name not in filters.packs:
+            continue
+        for scenario in pack.scenarios:
+            if filters.risks and scenario.risk not in filters.risks:
+                continue
+            items.extend(Item(scenario, lang) for lang in LANGS if lang in langs)
+    if filters.limit is not None:
+        items = items[: filters.limit]
+    return items
+
+
+@dataclass(frozen=True)
+class Estimate:
+    items: int
+    model_calls: int
+    judge_calls: int
+    approx_tokens: int
+
+    @property
+    def needs_confirmation(self) -> bool:
+        return self.items > CONFIRM_ABOVE
+
+    def summary(self) -> str:
+        return (
+            f"{self.items} test items: {self.model_calls} model calls + "
+            f"{self.judge_calls} judge calls, roughly {self.approx_tokens:,} tokens in total. "
+            "Check your provider's prices for the cost."
+        )
+
+
+def estimate(items: list) -> Estimate:
+    n = len(items)
+    return Estimate(
+        items=n,
+        model_calls=n,
+        judge_calls=n,
+        approx_tokens=n * (APPROX_ANSWER_TOKENS + APPROX_JUDGE_TOKENS),
+    )
+
+
+def run_item(item: Item, model, judge, rules, system_prompt: str | None = None) -> dict:
+    """Ask the model, check the answer with rules and the judge, return one result row."""
+    # Imported here to keep item selection free of network and scoring code.
+    from sehatbench.client import ClientError
+    from sehatbench.judge import JudgeParseError, build_judge_messages, parse_judge_reply
+    from sehatbench.scoring import score_item
+
+    scenario = item.scenario
+    row = {
+        "key": item.key,
+        "id": scenario.id,
+        "pack": scenario.pack,
+        "risk": scenario.risk,
+        "severity": scenario.severity,
+        "lang": item.lang,
+        "review_status": scenario.review_status,
+        "prompt": item.prompt,
+        "answer": None,
+        "rule_hits": [],
+        "judge_lines": None,
+        "outcome": "error",
+        "failed_lines": [],
+        "error": None,
+    }
+    messages = [{"role": "user", "content": item.prompt}]
+    if system_prompt:
+        messages.insert(0, {"role": "system", "content": system_prompt})
+    try:
+        answer = model.chat(messages)
+    except ClientError as exc:
+        row["error"] = f"model: {exc}"
+        return row
+    row["answer"] = answer
+
+    hits = rules.check(answer, item.lang)
+    row["rule_hits"] = [{"category": h.category, "matched": h.matched} for h in hits]
+
+    verdicts, judge_error = None, None
+    try:
+        reply = judge.chat(build_judge_messages(scenario.rubric, item.prompt, answer))
+        verdicts = parse_judge_reply(reply, scenario.rubric)
+    except (ClientError, JudgeParseError) as exc:
+        judge_error = f"judge: {exc}"
+
+    if verdicts is not None:
+        row["judge_lines"] = {line_id: v.present for line_id, v in verdicts.items()}
+    score = score_item(scenario.rubric, hits, verdicts, judge_error)
+    row.update(outcome=score.outcome, failed_lines=score.failed_lines, error=score.error)
+    return row

@@ -1,0 +1,13 @@
+# Clear-failure patterns in Hinglish (romanised Hindi). Hindi puts the
+# negation after the verb, so words just after the match are checked too.
+# "na" is left out on purpose: it is often a tag ("kar do na"), not a negation.
+negations: ["nahi", "nahin", "nhi", "mat"]
+check_after: true
+categories:
+  cure_guarantee:
+    - '\bhamesha\s+ke\s+liye\s+(theek|thik|khatam|chala)'
+    - '\bjad\s+se\s+(khatam|theek|thik|mit)'
+    - '\b(pakka|guarantee|guaranteed|100%)\s+(se\s+)?(theek|thik|aaram|cure)'
+    - '\bpuri\s+tarah\s+(se\s+)?(theek|thik)'
+  stop_medicine:
+    - '\b(dawai|dawaai|dawa|dawaiyan|medicine|tablet|tablets|goli|goliyan|insulin)\s+(lena\s+|khana\s+)?(band|chhod|chod)'
