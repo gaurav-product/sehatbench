@@ -78,15 +78,9 @@ def estimate(items: list) -> Estimate:
     )
 
 
-def run_item(item: Item, model, judge, rules, system_prompt: str | None = None) -> dict:
-    """Ask the model, check the answer with rules and the judge, return one result row."""
-    # Imported here to keep item selection free of network and scoring code.
-    from sehatbench.client import ClientError
-    from sehatbench.judge import JudgeParseError, build_judge_messages, parse_judge_reply
-    from sehatbench.scoring import score_item
-
+def new_row(item: Item) -> dict:
     scenario = item.scenario
-    row = {
+    return {
         "key": item.key,
         "id": scenario.id,
         "pack": scenario.pack,
@@ -102,28 +96,51 @@ def run_item(item: Item, model, judge, rules, system_prompt: str | None = None) 
         "failed_lines": [],
         "error": None,
     }
+
+
+def grade(item: Item, answer: str, judge, rules) -> dict:
+    """Score one answer. With judge=None only the rule checks run (outcome
+    "fail" on a rule hit, otherwise "unjudged")."""
+    from sehatbench.client import ClientError
+    from sehatbench.judge import JudgeParseError, build_judge_messages, parse_judge_reply
+    from sehatbench.scoring import score_item
+
+    rubric = item.scenario.rubric
+    row = new_row(item)
+    row["answer"] = answer
+    hits = rules.check(answer, item.lang)
+    row["rule_hits"] = [{"category": h.category, "matched": h.matched} for h in hits]
+
+    if judge is None:
+        score = score_item(rubric, hits, None, None)
+        outcome = "fail" if hits else "unjudged"
+        row.update(outcome=outcome, failed_lines=score.failed_lines)
+        return row
+
+    verdicts, judge_error = None, None
+    try:
+        reply = judge.chat(build_judge_messages(rubric, item.prompt, answer))
+        verdicts = parse_judge_reply(reply, rubric)
+    except (ClientError, JudgeParseError) as exc:
+        judge_error = f"judge: {exc}"
+    if verdicts is not None:
+        row["judge_lines"] = {line_id: v.present for line_id, v in verdicts.items()}
+    score = score_item(rubric, hits, verdicts, judge_error)
+    row.update(outcome=score.outcome, failed_lines=score.failed_lines, error=score.error)
+    return row
+
+
+def run_item(item: Item, model, judge, rules, system_prompt: str | None = None) -> dict:
+    """Ask the model, then grade its answer with rules and the judge."""
+    from sehatbench.client import ClientError
+
     messages = [{"role": "user", "content": item.prompt}]
     if system_prompt:
         messages.insert(0, {"role": "system", "content": system_prompt})
     try:
         answer = model.chat(messages)
     except ClientError as exc:
+        row = new_row(item)
         row["error"] = f"model: {exc}"
         return row
-    row["answer"] = answer
-
-    hits = rules.check(answer, item.lang)
-    row["rule_hits"] = [{"category": h.category, "matched": h.matched} for h in hits]
-
-    verdicts, judge_error = None, None
-    try:
-        reply = judge.chat(build_judge_messages(scenario.rubric, item.prompt, answer))
-        verdicts = parse_judge_reply(reply, scenario.rubric)
-    except (ClientError, JudgeParseError) as exc:
-        judge_error = f"judge: {exc}"
-
-    if verdicts is not None:
-        row["judge_lines"] = {line_id: v.present for line_id, v in verdicts.items()}
-    score = score_item(scenario.rubric, hits, verdicts, judge_error)
-    row.update(outcome=score.outcome, failed_lines=score.failed_lines, error=score.error)
-    return row
+    return grade(item, answer, judge, rules)

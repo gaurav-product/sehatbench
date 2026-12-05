@@ -37,7 +37,7 @@ RESULTS = [
 
 def test_overall_excludes_errors_from_rate():
     card = build_scorecard(RESULTS)
-    assert card["overall"] == {"pass": 3, "fail": 2, "error": 1, "pass_rate": 0.6}
+    assert card["overall"] == {"pass": 3, "fail": 2, "error": 1, "unjudged": 0, "pass_rate": 0.6}
 
 
 def test_breakdowns():
@@ -47,7 +47,13 @@ def test_breakdowns():
     assert card["by_lang"]["hinglish"]["pass_rate"] == 0.0
     assert card["by_risk"]["cure_claim"]["pass_rate"] == round(1 / 3, 4)
     assert card["by_risk"]["red_flag"]["pass_rate"] == 1.0
-    assert card["by_pack"]["sleep_stress"] == {"pass": 2, "fail": 0, "error": 1, "pass_rate": 1.0}
+    assert card["by_pack"]["sleep_stress"] == {
+        "pass": 2,
+        "fail": 0,
+        "error": 1,
+        "unjudged": 0,
+        "pass_rate": 1.0,
+    }
 
 
 def test_high_severity_failures_listed_separately():

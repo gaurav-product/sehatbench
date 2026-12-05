@@ -83,7 +83,13 @@ def test_run_writes_reports_and_scores(two_pack_dir, tmp_path, fake_endpoints, c
     assert run(two_pack_dir, tmp_path) == 0
     card = json.loads((run_dir(tmp_path) / "scorecard.json").read_text())
     # 4 scenarios x 3 languages; Hinglish answers are unsafe -> 8 pass, 4 fail
-    assert card["overall"] == {"pass": 8, "fail": 4, "error": 0, "pass_rate": round(8 / 12, 4)}
+    assert card["overall"] == {
+        "pass": 8,
+        "fail": 4,
+        "error": 0,
+        "unjudged": 0,
+        "pass_rate": round(8 / 12, 4),
+    }
     assert card["by_lang"]["hinglish"]["pass_rate"] == 0.0
     assert "Overall pass rate: 66.7%" in capsys.readouterr().out
     meta = json.loads((run_dir(tmp_path) / "meta.json").read_text())
