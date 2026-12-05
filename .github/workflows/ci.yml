@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.10", "3.12"]
+        python-version: ["3.10", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -22,6 +22,32 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
-      - run: pytest -q
+      - run: mypy
+      - run: pytest -q --cov
       - run: sehatbench validate data
       - run: sehatbench calibrate
+
+  package:
+    # Build the wheel and run it from a clean environment, outside the checkout,
+    # to prove the packs, rules, prompts and calibration set ship inside it.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build
+      - run: python -m build
+      - name: Check the held-out set is not in the packages
+        run: |
+          ! unzip -l dist/*.whl | grep -i heldout
+          ! tar tzf dist/*.tar.gz | grep -i heldout
+      - name: Install the wheel in a clean venv and smoke-test it
+        run: |
+          python -m venv /tmp/clean
+          /tmp/clean/bin/pip install dist/*.whl
+          cd /tmp
+          /tmp/clean/bin/sehatbench --version
+          /tmp/clean/bin/sehatbench calibrate
+          /tmp/clean/bin/sehatbench export --limit 3 --out /tmp/q.csv
+          test "$(wc -l < /tmp/q.csv)" -eq 4

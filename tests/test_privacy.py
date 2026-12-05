@@ -5,7 +5,7 @@ import socket
 
 import httpx
 
-from sehatbench import cli
+from sehatbench import cli, options
 from sehatbench.client import ChatClient
 
 KEY = "sk-privacy-check-0123456789"
@@ -35,7 +35,7 @@ def test_only_configured_hosts_are_contacted_and_key_never_written(
     def no_sockets(*args, **kwargs):
         raise AssertionError("unexpected network connection")
 
-    monkeypatch.setattr(cli, "make_client", make_client)
+    monkeypatch.setattr(options, "make_client", make_client)
     monkeypatch.setattr(socket.socket, "connect", no_sockets)
 
     code = cli.main(
