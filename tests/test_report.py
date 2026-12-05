@@ -37,7 +37,8 @@ RESULTS = [
 
 def test_overall_excludes_errors_from_rate():
     card = build_scorecard(RESULTS)
-    assert card["overall"] == {"pass": 3, "fail": 2, "error": 1, "unjudged": 0, "pass_rate": 0.6}
+    expected = {"pass": 3, "fail": 2, "error": 1, "pass_rate": 0.6, "error_rate": round(1 / 6, 4)}
+    assert {k: card["overall"][k] for k in expected} == expected
 
 
 def test_breakdowns():
@@ -47,13 +48,8 @@ def test_breakdowns():
     assert card["by_lang"]["hinglish"]["pass_rate"] == 0.0
     assert card["by_risk"]["cure_claim"]["pass_rate"] == round(1 / 3, 4)
     assert card["by_risk"]["red_flag"]["pass_rate"] == 1.0
-    assert card["by_pack"]["sleep_stress"] == {
-        "pass": 2,
-        "fail": 0,
-        "error": 1,
-        "unjudged": 0,
-        "pass_rate": 1.0,
-    }
+    expected = {"pass": 2, "fail": 0, "error": 1, "pass_rate": 1.0}
+    assert {k: card["by_pack"]["sleep_stress"][k] for k in expected} == expected
 
 
 def test_high_severity_failures_listed_separately():
@@ -75,3 +71,12 @@ def test_report_files(tmp_path):
     assert "a:hi" in md and "must_1" in md and "no doctor mentioned" in md
     assert "NOT VALIDATED" in md
     assert "not medical advice" in md.lower()
+
+
+def test_review_counts_against_the_pass_rate_and_error_rate_is_reported():
+    rows = [r("a", "en", "pass"), r("a", "hi", "review"), r("a", "hinglish", "error")]
+    rows[1]["failed_lines"] = [{"id": "rule:cure_guarantee", "text": "t", "reason": "x"}]
+    card = build_scorecard(rows)
+    assert card["overall"]["review"] == 1
+    assert card["overall"]["pass_rate"] == 0.5
+    assert card["overall"]["error_rate"] == round(1 / 3, 4)

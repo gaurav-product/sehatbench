@@ -111,6 +111,12 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--fail-under", type=float, help="exit 1 if pass rate (0-100) is below this")
     run.add_argument("--out", default="runs", help="folder for run results (default: runs)")
     run.add_argument("--resume", help="finish a stopped run: path to its run folder")
+    run.add_argument(
+        "--max-error-rate",
+        type=float,
+        default=5.0,
+        help="with --fail-under, also fail if more than this %% of items errored (default 5)",
+    )
 
     export = sub.add_parser("export", help="write the questions to a CSV to fill in by hand")
     add_data_args(export)
@@ -211,15 +217,32 @@ def _size_ok(items: list, yes: bool) -> bool:
     return True
 
 
-def _finish(run_dir: Path, results: list[dict], meta: dict, fail_under: float | None) -> int:
+def _finish(
+    run_dir: Path,
+    results: list[dict],
+    meta: dict,
+    fail_under: float | None,
+    max_error_rate: float = 5.0,
+) -> int:
     card = build_scorecard(results)
     write_reports(run_dir, results, card, meta)
     print(terminal_summary(card, is_rules_only(meta)))
     print(f"Report: {run_dir / 'report.md'}")
+    error_pct = card["overall"]["error_rate"] * 100
+    too_many_errors = error_pct > max_error_rate
+    if too_many_errors:
+        print(
+            f"Warning: error rate {error_pct:.1f}% is above {max_error_rate}%. Errors are left "
+            "out of the pass rate, so this score may look better than it is.",
+            file=sys.stderr,
+        )
     if fail_under is not None:
         rate = card["overall"]["pass_rate"]
         if rate is None or rate * 100 < fail_under:
             print(f"Pass rate is below --fail-under {fail_under}", file=sys.stderr)
+            return 1
+        if too_many_errors:
+            print("Failing --fail-under because the error rate is too high", file=sys.stderr)
             return 1
     return 0
 
@@ -286,7 +309,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     new, stopped = _run_items(todo, model, judge, system_prompt, sink)
     by_key = {**done, **{r["key"]: r for r in new}}
     results = [by_key[item.key] for item in items if item.key in by_key]
-    code = _finish(run_dir, results, asdict(info), args.fail_under)
+    code = _finish(run_dir, results, asdict(info), args.fail_under, args.max_error_rate)
     if stopped:
         print(
             f"Stopped after {MAX_MODEL_ERRORS_IN_A_ROW} model errors in a row "

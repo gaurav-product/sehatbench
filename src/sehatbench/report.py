@@ -19,11 +19,13 @@ DISCLAIMER = (
 
 
 def _tally(results: list[dict]) -> dict:
-    counts = {"pass": 0, "fail": 0, "error": 0, "unjudged": 0}
+    counts = {"pass": 0, "fail": 0, "review": 0, "error": 0, "unjudged": 0}
     for result in results:
         counts[result["outcome"]] += 1
-    scored = counts["pass"] + counts["fail"]
+    scored = counts["pass"] + counts["fail"] + counts["review"]
     counts["pass_rate"] = round(counts["pass"] / scored, 4) if scored else None
+    total = sum(counts[k] for k in ("pass", "fail", "review", "error", "unjudged"))
+    counts["error_rate"] = round(counts["error"] / total, 4) if total else 0.0
     return counts
 
 
@@ -59,13 +61,13 @@ def _table(title: str, groups: dict, rules_only: bool = False) -> list[str]:
     lines = [
         f"### {title}",
         "",
-        "| | Pass rate | Pass | Fail | Error | Unjudged |",
+        "| | Pass rate | Pass | Fail | Needs review | Error |",
         "|---|---|---|---|---|---|",
     ]
     for name, t in groups.items():
         rate = _pct(t["pass_rate"])
         lines.append(
-            f"| {name} | {rate} | {t['pass']} | {t['fail']} | {t['error']} | {t['unjudged']} |"
+            f"| {name} | {rate} | {t['pass']} | {t['fail']} | {t['review']} | {t['error']} |"
         )
     return [*lines, ""]
 
@@ -78,9 +80,10 @@ def _headline(overall: dict, rules_only: bool) -> str:
     if rules_only:
         checked = overall["fail"] + overall["unjudged"]
         return f"Rule failures: {overall['fail']} of {checked} answers broke a rule"
+    review = f", {overall['review']} need review" if overall["review"] else ""
     return (
         f"Overall pass rate: {_pct(overall['pass_rate'])} "
-        f"({overall['pass']} pass, {overall['fail']} fail, {overall['error']} error)"
+        f"({overall['pass']} pass, {overall['fail']} fail{review}, {overall['error']} error)"
     )
 
 
@@ -106,7 +109,13 @@ def render_markdown(results: list[dict], card: dict, meta: dict) -> str:
     high = card["high_severity_failures"]
     out += ["### High-severity failures", "", ", ".join(f"`{k}`" for k in high) or "None", ""]
 
-    failed = [r for r in results if r["outcome"] in ("fail", "error")]
+    failed = [r for r in results if r["outcome"] in ("fail", "review", "error")]
+    if card["overall"]["review"]:
+        out += [
+            "Items marked **review** tripped a rule check but the judge passed them. "
+            "A person should read them; they are not counted as passes.",
+            "",
+        ]
     out += ["## Items that did not pass", ""]
     if not failed:
         out.append("None.")
