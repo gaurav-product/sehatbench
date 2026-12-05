@@ -12,6 +12,7 @@ All notable changes are listed here. Dates are in UTC. The project follows [Sema
 - `sehatbench agree` to measure the judge against human labels.
 - A self-contained `report.html` and `sehatbench leaderboard`.
 - `--workers` for parallel runs.
+- Draft packs for Ayurveda and home remedies, nutrition and weight, and sleep and stress (120 public scenarios plus a held-out set), all NOT VALIDATED.
 
 ### Fixed (after two internal challenges, 5 Dec 2026)
 - Negation, filler, reported-speech and first-person handling in the rule checks.
