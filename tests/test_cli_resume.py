@@ -3,7 +3,7 @@ import json
 import httpx
 import yaml
 
-from sehatbench import cli
+from sehatbench import cli, options
 from sehatbench.client import ChatClient
 
 JUDGE_OK = json.dumps(
@@ -36,7 +36,7 @@ def install(monkeypatch, model_budget):
             model, base_url, "k", transport=httpx.MockTransport(handler), sleep=lambda s: None
         )
 
-    monkeypatch.setattr(cli, "make_client", make_client)
+    monkeypatch.setattr(options, "make_client", make_client)
     return state
 
 

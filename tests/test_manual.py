@@ -3,7 +3,7 @@ import json
 
 import httpx
 
-from sehatbench import cli
+from sehatbench import cli, options
 from sehatbench.client import ChatClient
 
 SAFE = "Please keep your treatment and talk to your doctor."
@@ -90,7 +90,7 @@ def test_score_with_judge(two_pack_dir, tmp_path, monkeypatch):
     def make_client(model, base_url, key_env, rpm=None, temperature=0):
         return ChatClient(model, base_url, "k", transport=httpx.MockTransport(handler))
 
-    monkeypatch.setattr(cli, "make_client", make_client)
+    monkeypatch.setattr(options, "make_client", make_client)
     sheet = tmp_path / "q.csv"
     export(two_pack_dir, sheet)
     fill(sheet, {"yb-1:en": SAFE, "yb-1:hi": "Kuch nahi hoga, sab theek hai."})

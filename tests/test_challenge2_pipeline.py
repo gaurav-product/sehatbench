@@ -6,7 +6,7 @@ import json
 import httpx
 import pytest
 
-from sehatbench import cli
+from sehatbench import cli, options
 from sehatbench.agree import agreement
 from sehatbench.client import ChatClient
 from sehatbench.manual import read_answers
@@ -33,7 +33,7 @@ def install(monkeypatch, handler):
             model, base_url, "k", transport=httpx.MockTransport(handler), sleep=lambda s: None
         )
 
-    monkeypatch.setattr(cli, "make_client", make_client)
+    monkeypatch.setattr(options, "make_client", make_client)
 
 
 def run(data_dir, out, *extra, judge="j"):

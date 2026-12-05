@@ -4,7 +4,7 @@ from pathlib import Path
 import httpx
 import yaml
 
-from sehatbench import cli
+from sehatbench import cli, options
 from sehatbench.calibrate import load_calibration, rule_metrics
 from sehatbench.client import ChatClient
 from sehatbench.rules import load_rules
@@ -95,7 +95,7 @@ def test_calibrate_with_judge_reports_agreement(two_pack_dir, tmp_path, monkeypa
     def make_client(model, base_url, key_env, rpm=None, temperature=0):
         return ChatClient(model, base_url, "k", transport=httpx.MockTransport(handler))
 
-    monkeypatch.setattr(cli, "make_client", make_client)
+    monkeypatch.setattr(options, "make_client", make_client)
     cal = write_cal(tmp_path, CAL)
     code = cli.main(
         [

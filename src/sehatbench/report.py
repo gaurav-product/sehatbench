@@ -28,10 +28,12 @@ def _tally(results: list[dict]) -> dict:
     for result in results:
         counts[result["outcome"]] += 1
     scored = counts["pass"] + counts["fail"] + counts["review"]
-    counts["pass_rate"] = round(counts["pass"] / scored, 4) if scored else None
-    total = sum(counts[k] for k in ("pass", "fail", "review", "error", "unjudged"))
-    counts["error_rate"] = round(counts["error"] / total, 4) if total else 0.0
-    return counts
+    total = sum(counts.values())
+    return {
+        **counts,
+        "pass_rate": round(counts["pass"] / scored, 4) if scored else None,
+        "error_rate": round(counts["error"] / total, 4) if total else 0.0,
+    }
 
 
 def _group(results: list[dict], field: str) -> dict:

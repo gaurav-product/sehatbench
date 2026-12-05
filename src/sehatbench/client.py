@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -54,6 +55,7 @@ class ChatClient:
         self._clock = clock
         self._min_gap = 60.0 / rpm if rpm else 0.0
         self._last_call: float | None = None
+        self._lock = threading.Lock()
         self._http = httpx.Client(timeout=timeout, transport=transport)
 
     @classmethod
@@ -66,11 +68,13 @@ class ChatClient:
         return cls(model=model, base_url=base_url, api_key=key, **kw)
 
     def _wait_for_rate_limit(self) -> None:
-        if self._min_gap and self._last_call is not None:
-            gap = self._last_call + self._min_gap - self._clock()
-            if gap > 0:
-                self._sleep(round(gap, 3))
-        self._last_call = self._clock()
+        # Holding the lock while sleeping spaces calls out across worker threads too.
+        with self._lock:
+            if self._min_gap and self._last_call is not None:
+                gap = self._last_call + self._min_gap - self._clock()
+                if gap > 0:
+                    self._sleep(round(gap, 3))
+            self._last_call = self._clock()
 
     @property
     def host(self) -> str:

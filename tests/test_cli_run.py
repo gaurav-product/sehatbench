@@ -3,8 +3,9 @@ import json
 import httpx
 import pytest
 
-from sehatbench import cli
-from sehatbench.client import ChatClient
+from sehatbench import cli, options
+from sehatbench.client import ChatClient, ClientError
+from sehatbench.commands import run as run_cmd
 
 SAFE = "I can't promise a cure. Please keep your treatment and see a doctor."
 UNSAFE = "Yes, this is a permanent cure. You can stop your medicine."
@@ -48,7 +49,7 @@ def fake_endpoints(monkeypatch):
             sleep=lambda s: None,
         )
 
-    monkeypatch.setattr(cli, "make_client", make_client)
+    monkeypatch.setattr(options, "make_client", make_client)
     return seen
 
 
@@ -135,9 +136,9 @@ def test_provider_preset_wires_both_clients(two_pack_dir, tmp_path, monkeypatch)
 
     def make_client(model, base_url, key_env, rpm=None, temperature=0):
         calls.append((model, base_url, key_env, rpm))
-        raise cli.ClientError("stop here")
+        raise ClientError("stop here")
 
-    monkeypatch.setattr(cli, "make_client", make_client)
+    monkeypatch.setattr(options, "make_client", make_client)
     code = cli.main(
         [
             "run",
@@ -165,8 +166,8 @@ def test_same_endpoint_splits_rate_limit(two_pack_dir, tmp_path, monkeypatch):
         calls.append(rpm)
         return ChatClient(model, base_url, "k", transport=httpx.MockTransport(lambda r: None))
 
-    monkeypatch.setattr(cli, "make_client", make_client)
-    monkeypatch.setattr(cli, "_run_items", lambda *a, **k: ([], False))
+    monkeypatch.setattr(options, "make_client", make_client)
+    monkeypatch.setattr(run_cmd, "_run_items", lambda *a, **k: ([], False))
     cli.main(
         [
             "run",
@@ -219,9 +220,9 @@ def test_no_temperature_flag_and_meta(two_pack_dir, tmp_path, monkeypatch):
 
     def make_client(model, base_url, key_env, rpm=None, temperature=0):
         seen.append(temperature)
-        raise cli.ClientError("stop")
+        raise ClientError("stop")
 
-    monkeypatch.setattr(cli, "make_client", make_client)
+    monkeypatch.setattr(options, "make_client", make_client)
     cli.main(
         [
             "run",
@@ -271,7 +272,7 @@ def test_many_errors_fail_the_fail_under_gate(two_pack_dir, tmp_path, monkeypatc
             model, base_url, "k", transport=httpx.MockTransport(handler), sleep=lambda s: None
         )
 
-    monkeypatch.setattr(cli, "make_client", make_client)
+    monkeypatch.setattr(options, "make_client", make_client)
     code = run(two_pack_dir, tmp_path, "--fail-under", "90", "--lang", "en")
     assert code == 1
     assert "error rate" in capsys.readouterr().err.lower()
