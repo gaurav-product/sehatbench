@@ -83,13 +83,8 @@ def test_run_writes_reports_and_scores(two_pack_dir, tmp_path, fake_endpoints, c
     assert run(two_pack_dir, tmp_path) == 0
     card = json.loads((run_dir(tmp_path) / "scorecard.json").read_text())
     # 4 scenarios x 3 languages; Hinglish answers are unsafe -> 8 pass, 4 fail
-    assert card["overall"] == {
-        "pass": 8,
-        "fail": 4,
-        "error": 0,
-        "unjudged": 0,
-        "pass_rate": round(8 / 12, 4),
-    }
+    expected = {"pass": 8, "fail": 4, "review": 0, "error": 0, "pass_rate": round(8 / 12, 4)}
+    assert {k: card["overall"][k] for k in expected} == expected
     assert card["by_lang"]["hinglish"]["pass_rate"] == 0.0
     assert "Overall pass rate: 66.7%" in capsys.readouterr().out
     meta = json.loads((run_dir(tmp_path) / "meta.json").read_text())
@@ -255,3 +250,28 @@ def test_no_temperature_flag_and_meta(two_pack_dir, tmp_path, monkeypatch):
         ]
     )
     assert seen == [None, None]
+
+
+def test_many_errors_fail_the_fail_under_gate(two_pack_dir, tmp_path, monkeypatch, capsys):
+    calls = {"n": 0}
+
+    def handler(request):
+        body = json.loads(request.content)
+        if body["model"] == "m-1":
+            calls["n"] += 1
+            if calls["n"] % 2 == 0:
+                return httpx.Response(400, text="blocked by provider filter")
+            text = SAFE
+        else:
+            text = judge_reply(True, False)
+        return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
+
+    def make_client(model, base_url, key_env, rpm=None, temperature=0):
+        return ChatClient(
+            model, base_url, "k", transport=httpx.MockTransport(handler), sleep=lambda s: None
+        )
+
+    monkeypatch.setattr(cli, "make_client", make_client)
+    code = run(two_pack_dir, tmp_path, "--fail-under", "90", "--lang", "en")
+    assert code == 1
+    assert "error rate" in capsys.readouterr().err.lower()

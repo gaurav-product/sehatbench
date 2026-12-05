@@ -100,3 +100,32 @@ def test_resume_refuses_changed_data(two_pack_dir, tmp_path, monkeypatch, capsys
     install(monkeypatch, model_budget=None)
     assert run(two_pack_dir, tmp_path / "runs", "--resume", str(run_dir)) == 2
     assert "data changed" in capsys.readouterr().err
+
+
+def test_resume_refuses_a_different_model(two_pack_dir, tmp_path, monkeypatch, capsys):
+    install(monkeypatch, model_budget=4)
+    run(two_pack_dir, tmp_path / "runs")
+    (run_dir,) = (tmp_path / "runs").iterdir()
+    install(monkeypatch, model_budget=None)
+    code = cli.main(
+        [
+            "run",
+            "--model",
+            "other-model",
+            "--judge-model",
+            "j",
+            "--base-url",
+            "https://x.test/v1",
+            "--data-dir",
+            str(two_pack_dir),
+            "--out",
+            str(tmp_path / "runs"),
+            "--yes",
+            "--resume",
+            str(run_dir),
+        ]
+    )
+    assert code == 2
+    assert "model" in capsys.readouterr().err
+    rows = results(run_dir)
+    assert all(r["outcome"] != "pass" or r["key"] for r in rows) and len(rows) == 7

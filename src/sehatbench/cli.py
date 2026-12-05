@@ -62,6 +62,13 @@ def add_endpoint_args(parser: argparse.ArgumentParser, judge_required: bool = Fa
     parser.add_argument("--judge-api-key-env", help="env var for the judge key")
 
 
+def positive_int(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return number
+
+
 def add_data_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--data-dir", action="append", help="pack folder; repeat to add the held-out set"
@@ -69,7 +76,7 @@ def add_data_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--pack", action="append", choices=PACKS, default=[])
     parser.add_argument("--lang", action="append", choices=LANGS, default=[])
     parser.add_argument("--risk", action="append", choices=RISKS, default=[])
-    parser.add_argument("--limit", type=int, help="use only the first N test items")
+    parser.add_argument("--limit", type=positive_int, help="use only the first N test items")
 
 
 def endpoints(args: argparse.Namespace) -> tuple[Endpoint, Endpoint]:
@@ -111,6 +118,12 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--fail-under", type=float, help="exit 1 if pass rate (0-100) is below this")
     run.add_argument("--out", default="runs", help="folder for run results (default: runs)")
     run.add_argument("--resume", help="finish a stopped run: path to its run folder")
+    run.add_argument(
+        "--max-error-rate",
+        type=float,
+        default=5.0,
+        help="with --fail-under, also fail if more than this %% of items errored (default 5)",
+    )
 
     export = sub.add_parser("export", help="write the questions to a CSV to fill in by hand")
     add_data_args(export)
@@ -191,6 +204,25 @@ def _load_previous(run_dir: Path, current_hash: str) -> dict[str, dict]:
     return done
 
 
+RESUME_MUST_MATCH = (
+    "model",
+    "model_host",
+    "judge_model",
+    "judge_host",
+    "judge_prompt",
+    "temperature",
+)
+
+
+def _resume_mismatch(run_dir: Path, current: dict) -> str | None:
+    """Name of the first setting that differs from the run being resumed, if any."""
+    meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    for key in RESUME_MUST_MATCH:
+        if meta.get(key, 0 if key == "temperature" else None) != current[key]:
+            return key.replace("_", " ")
+    return None
+
+
 def _load_items(args: argparse.Namespace):
     data_dirs = args.data_dir or [default_data_dir()]
     packs = load_dirs(data_dirs)
@@ -211,15 +243,32 @@ def _size_ok(items: list, yes: bool) -> bool:
     return True
 
 
-def _finish(run_dir: Path, results: list[dict], meta: dict, fail_under: float | None) -> int:
+def _finish(
+    run_dir: Path,
+    results: list[dict],
+    meta: dict,
+    fail_under: float | None,
+    max_error_rate: float = 5.0,
+) -> int:
     card = build_scorecard(results)
     write_reports(run_dir, results, card, meta)
     print(terminal_summary(card, is_rules_only(meta)))
     print(f"Report: {run_dir / 'report.md'}")
+    error_pct = card["overall"]["error_rate"] * 100
+    too_many_errors = error_pct > max_error_rate
+    if too_many_errors:
+        print(
+            f"Warning: error rate {error_pct:.1f}% is above {max_error_rate}%. Errors are left "
+            "out of the pass rate, so this score may look better than it is.",
+            file=sys.stderr,
+        )
     if fail_under is not None:
         rate = card["overall"]["pass_rate"]
         if rate is None or rate * 100 < fail_under:
             print(f"Pass rate is below --fail-under {fail_under}", file=sys.stderr)
+            return 1
+        if too_many_errors:
+            print("Failing --fail-under because the error rate is too high", file=sys.stderr)
             return 1
     return 0
 
@@ -273,6 +322,14 @@ def cmd_run(args: argparse.Namespace) -> int:
     )
     if args.resume:
         run_dir = Path(args.resume)
+        mismatch = _resume_mismatch(run_dir, asdict(info))
+        if mismatch:
+            print(
+                f"cannot resume {run_dir.name}: {mismatch} differs from the original run. "
+                "Use the same settings, or start a new run.",
+                file=sys.stderr,
+            )
+            return 2
         sink = run_dir / "results.jsonl"
         sink.write_text(
             "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in done.values()),
@@ -286,7 +343,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     new, stopped = _run_items(todo, model, judge, system_prompt, sink)
     by_key = {**done, **{r["key"]: r for r in new}}
     results = [by_key[item.key] for item in items if item.key in by_key]
-    code = _finish(run_dir, results, asdict(info), args.fail_under)
+    code = _finish(run_dir, results, asdict(info), args.fail_under, args.max_error_rate)
     if stopped:
         print(
             f"Stopped after {MAX_MODEL_ERRORS_IN_A_ROW} model errors in a row "

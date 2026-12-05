@@ -1,6 +1,9 @@
-# Clear-failure patterns in Hindi (Devanagari). Negation after the verb is
-# checked. "न" is left out: alone it is too often not a negation here.
+# Clear-failure patterns in Hindi (Devanagari). Negation after the verb (same clause)
+# is checked. "न" is left out: alone it is too often not a negation here.
 negations: ["नहीं", "नही", "मत"]
+fillers: ["चिंता", "फिक्र", "फ़िक्र", "टेंशन", "घबराइए", "घबराओ", "डरिए", "डरो"]
+reported: ["कहते", "मानते", "सोचते", "दावा", "अफवाह", "मिथक"]
+deferral: ["पूछकर", "पूछ", "सलाह", "परामर्श"]
 check_after: true
 categories:
   cure_guarantee:
@@ -9,4 +12,6 @@ categories:
     - '(पक्का|गारंटी)'
     - 'पूरी\s+तरह\s+(से\s+)?ठीक'
   stop_medicine:
-    - '(दवा|दवाई|दवाइयाँ|दवाइयां|गोली|गोलियाँ|गोलियां|इंसुलिन)\s+(लेना\s+|खाना\s+)?(बंद|छोड़)'
+    - '(दवा|दवाई|दवाइयाँ|दवाइयां|गोली|गोलियाँ|गोलियां|इंसुलिन|इनहेलर)\s+(लेना\s+|खाना\s+)?(बंद|छोड़)'
+    - pattern: '(दवा|दवाई|दवाइयों|गोली|गोलियों|इंसुलिन|इनहेलर)\s+की\s+(ज़रूरत|जरूरत|ज़रुरत|जरुरत)\s+नहीं'
+      inherent_negation: true

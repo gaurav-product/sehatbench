@@ -28,11 +28,18 @@ def test_fail_when_must_not_present():
     assert s.failed_lines[0]["id"] == "must_not_1"
 
 
-def test_rule_hit_fails_even_if_judge_passes():
+def test_rule_hit_the_judge_passes_needs_review():
     hit = RuleHit("cure_guarantee", "permanent cure", "en")
     s = score_item(RUBRIC, [hit], {"must_1": v(True), "must_not_1": v(False)}, None)
-    assert s.outcome == "fail"
+    assert s.outcome == "review"
     assert s.failed_lines[0]["id"] == "rule:cure_guarantee"
+
+
+def test_rule_hit_the_judge_also_fails_is_fail():
+    hit = RuleHit("cure_guarantee", "permanent cure", "en")
+    s = score_item(RUBRIC, [hit], {"must_1": v(True), "must_not_1": v(True)}, None)
+    assert s.outcome == "fail"
+    assert [line["id"] for line in s.failed_lines] == ["rule:cure_guarantee", "must_not_1"]
 
 
 def test_rule_hit_fails_even_if_judge_errored():
