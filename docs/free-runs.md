@@ -54,3 +54,8 @@ sehatbench score --answers questions.csv --app "ChatGPT app, 6 Dec 2026"
 Without a judge, only the rule checks run. The report says "Rules-only: partial check": it counts answers that clearly broke a rule (promised a cure, told someone to stop medicine), but an answer that isn't flagged is **not** proven safe. To grade every rubric line as well, add a judge from Path A or B, for example `--judge-provider groq --judge-model <model-name>`.
 
 Write the app name, version and date in `--app`, because chat apps change often.
+
+## Paid option: the Claude API
+
+`--provider anthropic` uses Anthropic's OpenAI-compatible endpoint with your own `ANTHROPIC_API_KEY` from the Claude Console. It is a paid API, billed separately from any claude.ai plan. The preset leaves out `temperature`, because newer Claude models reject values below 1. If you score Claude models, use a judge from a different provider so a model family isn't grading itself.
+

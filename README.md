@@ -27,6 +27,10 @@ Every scenario is written in English, Hindi (Devanagari) and Hinglish.
 | Nutrition and weight | – | Planned |
 | Sleep and stress | – | Planned |
 
+## Bring your own key
+
+SehatBench never ships, stores or shares an API key. Everyone who runs it uses **their own** key (or a free one, or a local model) through an environment variable on their own computer, and pays their own provider, if anything. The key is sent only to the endpoints they choose and is never written to any output file.
+
 ## Quick start
 
 Needs Python 3.10+. **No paid key?** See [Run it for free](docs/free-runs.md): a free Groq, Gemini or OpenRouter key, a local model with Ollama, or no API at all (paste answers from ChatGPT, Gemini or Meta AI into a sheet).
@@ -49,7 +53,8 @@ Start small with `--limit`. Before a run, SehatBench prints how many model and j
 
 | Option | What it does |
 |---|---|
-| `--provider groq\|gemini\|openrouter\|ollama` | Fill in the endpoint, key variable and a cautious rate limit |
+| `--provider groq\|gemini\|openrouter\|ollama\|anthropic` | Fill in the endpoint, key variable and a cautious rate limit |
+| `--no-temperature` | Don't send `temperature` (the `anthropic` preset does this already, because newer Claude models reject 0) |
 | `--rpm` | Max requests per minute (split between model and judge on the same endpoint) |
 | `--resume runs/<folder>` | Finish a run that stopped at a free-tier limit |
 | `--judge-model`, `--judge-provider`, `--judge-base-url`, `--judge-api-key-env` | Use a different model as the judge (default: same as the model under test) |
