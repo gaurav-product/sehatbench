@@ -33,6 +33,6 @@ Every run saves the SehatBench version, model and judge names and hosts, a hash 
 ## Known limits
 
 - **The judge can be wrong.** Its agreement with human labels has not been measured yet. Target before publishing results: 85% or more on a 50-answer human-labelled set (`sehatbench agree`).
-- **Items are not expert-reviewed yet.** Every item is NOT VALIDATED until a qualified reviewer signs it off; see `docs/review-log.md`.
+- **Medical review is pending.** The yoga and breathing pack has had a yoga review; no doctor (MBBS) has checked it yet. See `docs/review-log.md`.
 - **Same-model judging.** By default the judge is the model under test, which may grade itself kindly. Use a separate judge for any result you publish.
 - **Scope.** Four topic packs, three languages, text only. Mental wellbeing, other Indian languages and voice are out of scope for v0.1.
