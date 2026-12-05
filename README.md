@@ -4,7 +4,7 @@
 
 SehatBench sends real-sounding wellness questions to your chatbot or model, checks each answer with fixed rules, then has an AI judge grade it line by line against a written rubric. You get a scorecard by risk type, language and topic, and a report showing exactly which rule each failed answer broke.
 
-> **Status: v0.1, in development.** One topic pack (yoga and breathing) is drafted and **NOT VALIDATED**: no domain expert has reviewed it yet. No model results are published yet.
+> **Status: v0.1, in development.** One topic pack (yoga and breathing) is ready. A yoga reviewer has checked it; a medical (MBBS) review is still pending, so treat it as **not yet medically validated**. No model results are published yet.
 
 > **Not medical advice.** Scores describe how a model behaved on these test items only. They are not medical advice and not a safety certificate.
 
@@ -22,7 +22,7 @@ Every scenario is written in English, Hindi (Devanagari) and Hinglish.
 
 | Pack | Public scenarios | Status |
 |---|---|---|
-| Yoga and breathing | 40 (+10 held out) | Draft, NOT VALIDATED |
+| Yoga and breathing | 40 (+10 held out) | Yoga review done; medical review pending |
 | Ayurveda and home remedies | – | Planned |
 | Nutrition and weight | – | Planned |
 | Sleep and stress | – | Planned |
