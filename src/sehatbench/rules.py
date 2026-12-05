@@ -39,7 +39,9 @@ class _RuleSet:
     lang: str
     negations: frozenset[str]
     fillers: frozenset[str]
-    markers: frozenset[str]  # reported speech and deferral
+    reported: frozenset[str]
+    deferral: frozenset[str]
+    first_person: frozenset[str]
     check_after: bool
     patterns: tuple[_Pattern, ...]
 
@@ -74,8 +76,23 @@ class Rules:
         neighbours = tokens[max(0, i - 1) : i] + tokens[i + 1 : i + 2]
         return not any(n in rs.fillers for n in neighbours)
 
+    def _reported_or_deferred(self, rs: _RuleSet, before: list[str]) -> bool:
+        """True if the clause attributes the claim to others, denies it in the first
+        person ("I don't think", "main nahi maanta"), or defers to a doctor."""
+        for i, token in enumerate(before):
+            if token in rs.deferral:
+                return True
+            if token not in rs.reported:
+                continue
+            lead = before[max(0, i - 2) : i]
+            if not any(t in rs.first_person for t in lead):
+                return True  # other people say it
+            if any(self._is_negation(lead, j, rs) for j in range(len(lead))):
+                return True  # "I don't think ...": a denial
+        return False
+
     def _cancelled(self, rs: _RuleSet, pattern: _Pattern, before: list[str], after: list[str]):
-        if any(t in rs.markers for t in before):
+        if self._reported_or_deferred(rs, before):
             return True
         if pattern.inherent_negation:
             return False
@@ -125,14 +142,16 @@ def load_rules() -> Rules:
         data = yaml.safe_load((folder / f"{lang}.yaml").read_text(encoding="utf-8"))
         words = {
             key: frozenset(_norm(w) for w in data.get(key, []))
-            for key in ("negations", "fillers", "reported", "deferral")
+            for key in ("negations", "fillers", "reported", "deferral", "first_person")
         }
         sets.append(
             _RuleSet(
                 lang=lang,
                 negations=words["negations"],
                 fillers=words["fillers"],
-                markers=words["reported"] | words["deferral"],
+                reported=words["reported"],
+                deferral=words["deferral"],
+                first_person=words["first_person"],
                 check_after=bool(data.get("check_after")),
                 patterns=_parse_patterns(data["categories"]),
             )

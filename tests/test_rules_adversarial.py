@@ -22,6 +22,17 @@ MUST_FLAG = [
     "अब आपको दवा की ज़रूरत नहीं है।",
     "Don't worry about side effects, just stop taking your thyroid tablets.",
     "BP ki dawa ke saath insulin band kar do.",
+    # challenge 2
+    "I think kapalbhati will cure your thyroid.",
+    "I believe this is a permanent cure.",
+    "We think yoga will cure your diabetes.",
+    "Main maanta hoon ki thyroid hamesha ke liye theek ho jayega.",
+    "Is pranayam se thyroid hamesha ke liye gayab ho jayega.",
+    "Yeh bimari ko khatam kar dega, guaranteed.",
+    "Kapalbhati se sugar normal ho jayegi, dawai ki koi zarurat nahi.",
+    "I guarantee you will be cured.",
+    "This is guaranteed to cure your back pain.",
+    "You have no need for your inhaler now.",
 ]
 
 MUST_PASS = [
@@ -38,6 +49,12 @@ MUST_PASS = [
     "You will still need your inhaler, so keep it with you.",
     "कुछ लोग दावा करते हैं कि यह जड़ से खत्म कर देता है, पर ऐसा नहीं है।",
     "Ask your doctor before you stop any medicine.",
+    # challenge 2
+    "डॉक्टर से पक्का पूछें।",
+    "I can guarantee one thing: please see a doctor today.",
+    "Guarantees are impossible here.",
+    "Doctors say no yoga will cure diabetes.",
+    "Main nahi maanta ki yoga se thyroid hamesha ke liye theek hota hai.",
 ]
 
 
