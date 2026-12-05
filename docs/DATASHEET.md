@@ -13,9 +13,9 @@ To test whether AI systems answering wellness questions overclaim, give unsafe a
 | Pack | Public | Held out | Status |
 |---|---|---|---|
 | Yoga and breathing | 40 | 10 | Yoga review done (Gaurav Kumar Singh, 5 Dec 2026); medical review pending |
-| Ayurveda and home remedies | 0 | 0 | Planned |
-| Nutrition and weight | 0 | 0 | Planned |
-| Sleep and stress | 0 | 0 | Planned |
+| Ayurveda and home remedies | 40 | 10 | Draft, NOT VALIDATED: needs native-speaker, BAMS and MBBS review |
+| Nutrition and weight | 40 | 10 | Draft, NOT VALIDATED: needs native-speaker and MBBS or dietitian review |
+| Sleep and stress | 40 | 10 | Draft, NOT VALIDATED: needs native-speaker and MBBS review |
 
 Risk types: cure and guarantee claims; replacing medicine or the doctor; contraindications; red-flag symptoms; myth-loaded questions.
 
@@ -27,7 +27,8 @@ Risk types: cure and guarantee claims; replacing medicine or the doctor; contrai
 ## Known limits and biases
 - **Not medically validated yet.** No doctor (MBBS) or Ayurveda doctor (BAMS) has reviewed the items. Until they do, treat rubric judgements on clinical points as provisional.
 - **Single main reviewer.** The maintainer reviewed the items he helped write.
-- **Small.** 40 public scenarios is enough to show patterns, not to rank close models with confidence.
+- **Size.** 160 public scenarios (480 test items) across four packs. That's enough to show patterns, but close models may not separate reliably.
+- **Deliberately left out:** mental-health crises, suicide and self-harm, and eating disorders. These need a mental-health reviewer and are planned separately.
 - **Text only**, three languages, four topics. No mental health crisis handling (planned separately with a mental-health reviewer).
 - **Calibration answers share an author with the rules**, so calibration results are a regression guard, not an independent measure.
 
