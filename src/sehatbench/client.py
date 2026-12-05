@@ -14,6 +14,13 @@ MAX_RETRIES = 3
 RETRY_STATUS = {408, 409, 429, 500, 502, 503, 504}
 
 
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
+
+
+def is_local(base_url: str) -> bool:
+    return (urlparse(base_url).hostname or "") in LOCAL_HOSTS
+
+
 class ClientError(RuntimeError):
     """The endpoint could not give an answer."""
 
@@ -27,19 +34,33 @@ class ChatClient:
         timeout: float = 120.0,
         transport: httpx.BaseTransport | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+        rpm: int | None = None,
     ) -> None:
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self._sleep = sleep
+        self._clock = clock
+        self._min_gap = 60.0 / rpm if rpm else 0.0
+        self._last_call: float | None = None
         self._http = httpx.Client(timeout=timeout, transport=transport)
 
     @classmethod
-    def from_env(cls, model: str, base_url: str, key_env: str = DEFAULT_KEY_ENV, **kw):
-        key = os.environ.get(key_env)
-        if not key:
+    def from_env(
+        cls, model: str, base_url: str, key_env: str | None = DEFAULT_KEY_ENV, **kw
+    ) -> ChatClient:
+        key = os.environ.get(key_env, "") if key_env else ""
+        if not key and not is_local(base_url):
             raise ClientError(f"set the environment variable {key_env} to your API key")
         return cls(model=model, base_url=base_url, api_key=key, **kw)
+
+    def _wait_for_rate_limit(self) -> None:
+        if self._min_gap and self._last_call is not None:
+            gap = self._last_call + self._min_gap - self._clock()
+            if gap > 0:
+                self._sleep(round(gap, 3))
+        self._last_call = self._clock()
 
     @property
     def host(self) -> str:
@@ -56,9 +77,10 @@ class ChatClient:
             "temperature": 0,
             "max_tokens": max_tokens,
         }
-        headers = {"Authorization": f"Bearer {self.api_key}"}
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         last = ""
         for attempt in range(MAX_RETRIES + 1):
+            self._wait_for_rate_limit()
             try:
                 response = self._http.post(url, json=body, headers=headers)
             except httpx.HTTPError as exc:
