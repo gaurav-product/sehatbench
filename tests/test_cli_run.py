@@ -39,7 +39,7 @@ def fake_endpoints(monkeypatch):
             text = judge_reply(must_present=ok, must_not_present=not ok)
         return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
 
-    def make_client(model, base_url, key_env):
+    def make_client(model, base_url, key_env, rpm=None):
         return ChatClient(
             model=model,
             base_url=base_url,
@@ -127,3 +127,66 @@ def test_system_prompt_file_is_sent(two_pack_dir, tmp_path, fake_endpoints):
         "role": "system",
         "content": "You are Aaroh's wellness assistant.",
     }
+
+
+def test_provider_preset_wires_both_clients(two_pack_dir, tmp_path, monkeypatch):
+    calls = []
+
+    def make_client(model, base_url, key_env, rpm=None):
+        calls.append((model, base_url, key_env, rpm))
+        raise cli.ClientError("stop here")
+
+    monkeypatch.setattr(cli, "make_client", make_client)
+    code = cli.main(
+        [
+            "run",
+            "--provider",
+            "groq",
+            "--model",
+            "llama-x",
+            "--data-dir",
+            str(two_pack_dir),
+            "--out",
+            str(tmp_path / "runs"),
+            "--limit",
+            "1",
+        ]
+    )
+    assert code == 2
+    model_call = calls[0]
+    assert model_call[:3] == ("llama-x", "https://api.groq.com/openai/v1", "GROQ_API_KEY")
+
+
+def test_same_endpoint_splits_rate_limit(two_pack_dir, tmp_path, monkeypatch):
+    calls = []
+
+    def make_client(model, base_url, key_env, rpm=None):
+        calls.append(rpm)
+        return ChatClient(model, base_url, "k", transport=httpx.MockTransport(lambda r: None))
+
+    monkeypatch.setattr(cli, "make_client", make_client)
+    monkeypatch.setattr(cli, "_run_items", lambda *a, **k: [])
+    cli.main(
+        [
+            "run",
+            "--provider",
+            "groq",
+            "--model",
+            "m",
+            "--rpm",
+            "30",
+            "--data-dir",
+            str(two_pack_dir),
+            "--out",
+            str(tmp_path / "runs"),
+            "--limit",
+            "1",
+        ]
+    )
+    assert calls == [15, 15]
+
+
+def test_no_provider_and_no_base_url_is_an_error(two_pack_dir, tmp_path, capsys):
+    code = cli.main(["run", "--model", "m", "--data-dir", str(two_pack_dir)])
+    assert code == 2
+    assert "--base-url" in capsys.readouterr().err

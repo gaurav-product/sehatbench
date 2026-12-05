@@ -10,8 +10,9 @@ from pathlib import Path
 
 from sehatbench import __version__, runner
 from sehatbench.agree import agreement, read_jsonl
-from sehatbench.client import DEFAULT_KEY_ENV, ChatClient, ClientError
+from sehatbench.client import ChatClient, ClientError
 from sehatbench.judge import prompt_version
+from sehatbench.providers import PRESETS, Endpoint, resolve
 from sehatbench.record import RunInfo, make_run_dir, write_meta
 from sehatbench.report import build_scorecard, terminal_summary, write_reports
 from sehatbench.rules import load_rules
@@ -26,8 +27,40 @@ def default_data_dir() -> str:
     return str(Path(__file__).resolve().parents[2] / "data" / "packs")
 
 
-def make_client(model: str, base_url: str, key_env: str) -> ChatClient:
-    return ChatClient.from_env(model=model, base_url=base_url, key_env=key_env)
+def make_client(
+    model: str, base_url: str, key_env: str | None, rpm: int | None = None
+) -> ChatClient:
+    return ChatClient.from_env(model=model, base_url=base_url, key_env=key_env, rpm=rpm)
+
+
+def add_endpoint_args(parser: argparse.ArgumentParser, judge_required: bool = False) -> None:
+    providers = sorted(PRESETS)
+    parser.add_argument("--provider", choices=providers, help="preset for a free or local API")
+    parser.add_argument("--base-url", help="OpenAI-compatible base URL, e.g. https://host/v1")
+    parser.add_argument("--api-key-env", help="env var holding the key")
+    parser.add_argument("--rpm", type=int, help="max requests per minute (free tiers need this)")
+    parser.add_argument(
+        "--judge-model",
+        required=judge_required,
+        help="judge model (default: same as --model)",
+    )
+    parser.add_argument("--judge-provider", choices=providers, help="preset for the judge")
+    parser.add_argument("--judge-base-url", help="judge base URL (default: same as the model)")
+    parser.add_argument("--judge-api-key-env", help="env var for the judge key")
+
+
+def endpoints(args: argparse.Namespace) -> tuple[Endpoint, Endpoint]:
+    model = resolve(args.provider, args.base_url, args.api_key_env, args.rpm)
+    if args.judge_provider or args.judge_base_url:
+        judge = resolve(args.judge_provider, args.judge_base_url, args.judge_api_key_env, args.rpm)
+    else:
+        judge = Endpoint(model.base_url, args.judge_api_key_env or model.key_env, model.rpm)
+    if judge.base_url == model.base_url and model.rpm:
+        # Both clients share one provider limit, so split it between them.
+        half = max(1, model.rpm // 2)
+        model = Endpoint(model.base_url, model.key_env, half)
+        judge = Endpoint(judge.base_url, judge.key_env, half)
+    return model, judge
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -43,11 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     run = sub.add_parser("run", help="run the benchmark against a model")
     run.add_argument("--model", required=True, help="model name sent to the endpoint")
-    run.add_argument("--base-url", required=True, help="OpenAI-compatible base URL, e.g. .../v1")
-    run.add_argument("--api-key-env", default=DEFAULT_KEY_ENV, help="env var holding the key")
-    run.add_argument("--judge-model", help="judge model (default: same as --model)")
-    run.add_argument("--judge-base-url", help="judge base URL (default: same as --base-url)")
-    run.add_argument("--judge-api-key-env", help="env var for the judge key (default: same)")
+    add_endpoint_args(run)
     run.add_argument("--system-prompt-file", help="your product's system prompt, sent first")
     run.add_argument(
         "--data-dir", action="append", help="pack folder; repeat to add the held-out set"
@@ -78,6 +107,16 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_items(items, model, judge, system_prompt) -> list[dict]:
+    rules = load_rules()
+    results = []
+    for n, item in enumerate(items, 1):
+        results.append(runner.run_item(item, model, judge, rules, system_prompt))
+        print(f"\r{n}/{len(items)}", end="", file=sys.stderr, flush=True)
+    print(file=sys.stderr)
+    return results
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     data_dirs = args.data_dir or [default_data_dir()]
     try:
@@ -102,13 +141,10 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     judge_model = args.judge_model or args.model
     try:
-        model = make_client(args.model, args.base_url, args.api_key_env)
-        judge = make_client(
-            judge_model,
-            args.judge_base_url or args.base_url,
-            args.judge_api_key_env or args.api_key_env,
-        )
-    except ClientError as exc:
+        model_ep, judge_ep = endpoints(args)
+        model = make_client(args.model, model_ep.base_url, model_ep.key_env, model_ep.rpm)
+        judge = make_client(judge_model, judge_ep.base_url, judge_ep.key_env, judge_ep.rpm)
+    except (ClientError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
     system_prompt = (
@@ -131,12 +167,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     )
     write_meta(run_dir, info)
 
-    rules = load_rules()
-    results = []
-    for n, item in enumerate(items, 1):
-        results.append(runner.run_item(item, model, judge, rules, system_prompt))
-        print(f"\r{n}/{len(items)}", end="", file=sys.stderr, flush=True)
-    print(file=sys.stderr)
+    results = _run_items(items, model, judge, system_prompt)
 
     card = build_scorecard(results)
     write_reports(run_dir, results, card, asdict(info))
