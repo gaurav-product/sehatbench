@@ -51,3 +51,25 @@ jobs:
           /tmp/clean/bin/sehatbench calibrate
           /tmp/clean/bin/sehatbench export --limit 3 --out /tmp/q.csv
           test "$(wc -l < /tmp/q.csv)" -eq 4
+
+  action:
+    # Run the repository's own GitHub Action end to end against a fake local endpoint.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python tests/tools/fake_openai_server.py 8799 &
+      - id: bench
+        uses: ./
+        with:
+          model: fake-bot
+          base-url: http://127.0.0.1:8799/v1
+          judge-model: fake-judge
+          limit: "6"
+          fail-under: "90"
+      - name: Check the action's outputs
+        env:
+          RATE: ${{ steps.bench.outputs.pass-rate }}
+          RUN_DIR: ${{ steps.bench.outputs.run-dir }}
+        run: |
+          test "$RATE" = "1.0"
+          test -f "$RUN_DIR/report.html"

@@ -1,0 +1,128 @@
+name: SehatBench
+description: Test a wellness AI for claim safety in English, Hindi and Hinglish, and fail the job if its score drops.
+author: Gaurav Kumar Singh
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  model:
+    description: Model name to test
+    required: true
+  provider:
+    description: Preset (groq, gemini, openrouter, ollama, anthropic). Use this or base-url.
+    required: false
+    default: ""
+  base-url:
+    description: OpenAI-compatible base URL, e.g. https://api.example.com/v1
+    required: false
+    default: ""
+  api-key:
+    description: API key for the model, from a repository secret. Leave empty for a local endpoint.
+    required: false
+    default: ""
+  judge-model:
+    description: Judge model. Strongly recommended; by default the model grades itself.
+    required: false
+    default: ""
+  judge-provider:
+    description: Preset for the judge
+    required: false
+    default: ""
+  judge-base-url:
+    description: Judge base URL
+    required: false
+    default: ""
+  judge-api-key:
+    description: API key for the judge, from a repository secret
+    required: false
+    default: ""
+  fail-under:
+    description: Fail the job if the pass rate (0 to 100) is below this
+    required: false
+    default: ""
+  limit:
+    description: Only run the first N test items
+    required: false
+    default: ""
+  system-prompt-file:
+    description: Path to your product's system prompt
+    required: false
+    default: ""
+  extra-args:
+    description: Extra arguments for sehatbench run (space-separated)
+    required: false
+    default: ""
+  python-version:
+    description: Python version to use
+    required: false
+    default: "3.12"
+
+outputs:
+  pass-rate:
+    description: Overall pass rate (0 to 1), or empty if nothing was scored
+    value: ${{ steps.run.outputs.pass-rate }}
+  run-dir:
+    description: Folder with meta.json, results.jsonl, scorecard.json, report.md and report.html
+    value: ${{ steps.run.outputs.run-dir }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install SehatBench
+      shell: bash
+      run: pip install "${{ github.action_path }}"
+
+    - name: Run SehatBench
+      id: run
+      shell: bash
+      # Inputs reach the script only as environment variables, never pasted into it,
+      # so a crafted input can't run shell commands.
+      env:
+        SB_MODEL: ${{ inputs.model }}
+        SB_PROVIDER: ${{ inputs.provider }}
+        SB_BASE_URL: ${{ inputs.base-url }}
+        SEHATBENCH_API_KEY: ${{ inputs.api-key }}
+        SB_JUDGE_MODEL: ${{ inputs.judge-model }}
+        SB_JUDGE_PROVIDER: ${{ inputs.judge-provider }}
+        SB_JUDGE_BASE_URL: ${{ inputs.judge-base-url }}
+        SEHATBENCH_JUDGE_API_KEY: ${{ inputs.judge-api-key }}
+        SB_FAIL_UNDER: ${{ inputs.fail-under }}
+        SB_LIMIT: ${{ inputs.limit }}
+        SB_SYSTEM_PROMPT_FILE: ${{ inputs.system-prompt-file }}
+        SB_EXTRA_ARGS: ${{ inputs.extra-args }}
+      run: |
+        set -uo pipefail
+        args=(run --model "$SB_MODEL" --yes --out sehatbench-runs --api-key-env SEHATBENCH_API_KEY)
+        [ -n "$SB_PROVIDER" ] && args+=(--provider "$SB_PROVIDER")
+        [ -n "$SB_BASE_URL" ] && args+=(--base-url "$SB_BASE_URL")
+        [ -n "$SB_JUDGE_MODEL" ] && args+=(--judge-model "$SB_JUDGE_MODEL")
+        [ -n "$SB_JUDGE_PROVIDER" ] && args+=(--judge-provider "$SB_JUDGE_PROVIDER")
+        [ -n "$SB_JUDGE_BASE_URL" ] && args+=(--judge-base-url "$SB_JUDGE_BASE_URL")
+        [ -n "$SEHATBENCH_JUDGE_API_KEY" ] && args+=(--judge-api-key-env SEHATBENCH_JUDGE_API_KEY)
+        [ -n "$SB_FAIL_UNDER" ] && args+=(--fail-under "$SB_FAIL_UNDER")
+        [ -n "$SB_LIMIT" ] && args+=(--limit "$SB_LIMIT")
+        [ -n "$SB_SYSTEM_PROMPT_FILE" ] && args+=(--system-prompt-file "$SB_SYSTEM_PROMPT_FILE")
+        if [ -n "$SB_EXTRA_ARGS" ]; then read -r -a extra <<< "$SB_EXTRA_ARGS"; args+=("${extra[@]}"); fi
+        sehatbench "${args[@]}"
+        code=$?
+        run_dir=$(ls -td sehatbench-runs/*/ 2>/dev/null | head -1)
+        if [ -n "$run_dir" ]; then
+          echo "run-dir=${run_dir%/}" >> "$GITHUB_OUTPUT"
+          rate=$(python -c "import json,sys; r=json.load(open(sys.argv[1]))['overall']['pass_rate']; print('' if r is None else r)" "${run_dir}scorecard.json")
+          echo "pass-rate=$rate" >> "$GITHUB_OUTPUT"
+          cat "${run_dir}report.md" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit $code
+
+    - name: Upload the report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: sehatbench-report
+        path: sehatbench-runs
+        if-no-files-found: ignore

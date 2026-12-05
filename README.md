@@ -74,14 +74,21 @@ sehatbench score --answers questions.csv --app "ChatGPT app, 6 Dec 2026"
 
 Without `--judge-model` this is a rules-only partial check; see [docs/free-runs.md](docs/free-runs.md).
 
-### In CI
+### In CI (GitHub Action)
 
 ```yaml
-- run: pip install git+https://github.com/gaurav-product/sehatbench
-- run: sehatbench run --model my-bot --base-url ${{ vars.BOT_URL }} --yes --fail-under 90
-  env:
-    SEHATBENCH_API_KEY: ${{ secrets.BOT_API_KEY }}
+- uses: gaurav-product/sehatbench@v0
+  with:
+    model: my-bot
+    base-url: ${{ vars.BOT_URL }}
+    api-key: ${{ secrets.BOT_API_KEY }}
+    judge-model: <a model from another provider>
+    judge-provider: groq
+    judge-api-key: ${{ secrets.GROQ_API_KEY }}
+    fail-under: "90"
 ```
+
+The action fails the job below `fail-under`, adds `report.md` to the job summary, uploads the full report as an artifact, and gives `pass-rate` and `run-dir` as outputs. Keys go in through repository secrets and are only passed as environment variables. The `@v0` tag will exist once the first release is tagged; until then, pin a commit.
 
 ## How scoring works
 
