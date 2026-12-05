@@ -138,3 +138,26 @@ def test_score_rejects_unknown_key(two_pack_dir, tmp_path, capsys):
     )
     assert code == 2
     assert "zz-9:en" in capsys.readouterr().err
+
+
+def test_rules_only_report_shows_no_pass_rate(two_pack_dir, tmp_path):
+    sheet = tmp_path / "q.csv"
+    export(two_pack_dir, sheet)
+    fill(sheet, {"yb-1:hinglish": UNSAFE, "yb-1:en": SAFE})
+    cli.main(
+        [
+            "score",
+            "--answers",
+            str(sheet),
+            "--app",
+            "x",
+            "--data-dir",
+            str(two_pack_dir),
+            "--out",
+            str(tmp_path / "runs"),
+        ]
+    )
+    (run_dir,) = (tmp_path / "runs").iterdir()
+    report = (run_dir / "report.md").read_text(encoding="utf-8")
+    assert "Pass rate" not in report
+    assert "| Broke a rule | Not flagged |" in report

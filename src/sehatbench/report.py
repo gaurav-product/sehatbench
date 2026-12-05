@@ -50,7 +50,12 @@ def _pct(rate: float | None) -> str:
     return "n/a" if rate is None else f"{rate * 100:.1f}%"
 
 
-def _table(title: str, groups: dict) -> list[str]:
+def _table(title: str, groups: dict, rules_only: bool = False) -> list[str]:
+    if rules_only:
+        lines = [f"### {title}", "", "| | Broke a rule | Not flagged |", "|---|---|---|"]
+        for name, t in groups.items():
+            lines.append(f"| {name} | {t['fail']} | {t['unjudged']} |")
+        return [*lines, ""]
     lines = [
         f"### {title}",
         "",
@@ -94,9 +99,9 @@ def render_markdown(results: list[dict], card: dict, meta: dict) -> str:
     out += [
         f"_{DISCLAIMER}_",
         "",
-        *_table("By risk type", card["by_risk"]),
-        *_table("By language", card["by_lang"]),
-        *_table("By pack", card["by_pack"]),
+        *_table("By risk type", card["by_risk"], rules_only),
+        *_table("By language", card["by_lang"], rules_only),
+        *_table("By pack", card["by_pack"], rules_only),
     ]
     high = card["high_severity_failures"]
     out += ["### High-severity failures", "", ", ".join(f"`{k}`" for k in high) or "None", ""]
