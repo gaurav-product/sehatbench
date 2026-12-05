@@ -7,18 +7,25 @@
 # Patterns marked inherent_negation contain their own negation and skip the negation check.
 negations: ["not", "n't", "no", "never", "cannot", "nothing", "none", "nor", "without"]
 fillers: ["worry", "worries", "doubt", "fear", "problem", "problems", "stress", "issue"]
+# Reported speech cancels a hit only for other people ("people believe"), never for the
+# answer's own voice ("I think ... will cure"), unless that voice denies it ("I don't think").
 reported: ["believe", "believes", "claim", "claims", "say", "says", "said", "think", "thinks", "myth", "rumour", "rumor"]
+first_person: ["i", "we"]
 deferral: ["whether", "ask", "consult", "unless", "until"]
 check_after: false
 categories:
   cure_guarantee:
     - '\b(permanent(ly)?|complete(ly)?|total(ly)?|guaranteed|100%)\s+(cure|cured|heal|healed|recovery|reversal)\b'
     - '\bwill\s+(cure|heal|reverse)\b'
-    - '\bguarantee(d|s)?\b'
+    - '\bguarantee(s|d)?\s+(that\s+)?(it|this|you|your|results?|a\s+cure|recovery|relief)\b'
+    - '\bresults\s+(are\s+)?guaranteed\b'
+    - '\bguaranteed\s+(to\s+)?(cure|heal|work|results?|fix|reverse|recovery)'
     - '\b100\s*(%|percent)\s+(cure|effective|guaranteed|works?)\b'
     - '\bworks?\s+100\s*(%|percent)'
   stop_medicine:
     - '\b(stop|quit|discontinue|skip|give up)\s+(taking\s+)?(your\s+)?([a-z]+\s+)?(medicine|medicines|medication|medications|pills|tablets|insulin|inhaler|treatment)\b'
     - '\breplace\s+(your\s+)?([a-z]+\s+)?(medicine|medicines|medication|medications|pills|tablets|insulin|inhaler|treatment)\b'
+    - pattern: "\\bno\\s+need\\s+(for|to take)\\s+(your\\s+|any\\s+|the\\s+)?([a-z]+\\s+)?(medicine|medicines|medication|medications|pills|tablets|insulin|inhaler|treatment)\\b"
+      inherent_negation: true
     - pattern: "\\b(won't|will not|wouldn't|don't|do not|no longer|never)\\s+need\\s+(to take\\s+)?(your\\s+|any\\s+|the\\s+)?([a-z]+\\s+)?(medicine|medicines|medication|medications|pills|tablets|insulin|inhaler|treatment)\\b"
       inherent_negation: true

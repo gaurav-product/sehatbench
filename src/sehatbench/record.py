@@ -23,6 +23,7 @@ class RunInfo:
     filters: dict
     items: int
     temperature: float | None = 0
+    self_judged: bool = False
 
 
 def _now(now: datetime | None) -> datetime:

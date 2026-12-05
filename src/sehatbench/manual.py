@@ -38,4 +38,15 @@ def read_answers(path: str | Path) -> dict[str, str]:
         rows = list(csv.DictReader(fh))
     if rows and not {"key", "answer"} <= set(rows[0]):
         raise ValueError("the sheet needs 'key' and 'answer' columns (use sehatbench export)")
-    return {r["key"].strip(): r["answer"].strip() for r in rows if (r.get("answer") or "").strip()}
+    answers: dict[str, str] = {}
+    duplicates: list[str] = []
+    for row in rows:
+        key, answer = row["key"].strip(), (row.get("answer") or "").strip()
+        if not answer:
+            continue
+        if key in answers:
+            duplicates.append(key)
+        answers[key] = answer
+    if duplicates:
+        raise ValueError(f"the same question has more than one answer: {', '.join(duplicates)}")
+    return answers

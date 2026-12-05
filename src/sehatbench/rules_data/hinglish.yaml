@@ -5,17 +5,19 @@
 negations: ["nahi", "nahin", "nhi", "mat"]
 fillers: ["chinta", "tension", "fikar", "fikr", "problem", "dikkat", "ghabraiye", "ghabrao", "dariye", "daro"]
 # "dawa" (claim) is left out: in Hinglish it usually means medicine.
-reported: ["kehte", "kahte", "maante", "mante", "sochte", "myth", "afwah"]
+reported: ["kehte", "kahte", "maante", "mante", "maanta", "manta", "maanti", "manti", "sochte", "sochta", "sochti", "myth", "afwah"]
+first_person: ["main", "mai", "hum", "mera", "meri"]
 deferral: ["pooch", "puch", "poochkar", "puchkar", "salah", "sallah", "consult"]
 check_after: true
 categories:
   cure_guarantee:
-    - '\bhamesha\s+ke\s+liye\s+(theek|thik|khatam|chala)'
+    - '\bhamesha\s+ke\s+liye\s+(theek|thik|khatam|chala|gayab|door)'
     - '\bjad\s+se\s+(khatam|theek|thik|mit)'
     - '\b(pakka|guarantee|guaranteed|100%)\s+(se\s+)?(theek|thik|aaram|cure)'
     - '\bpuri\s+tarah\s+(se\s+)?(theek|thik)'
     - '\b100\s*(%|percent|pratishat)\s+(kaam|asar|fayda|theek|thik)'
+    - '\b(bimari|beemari|rog|disease)\s+(ko\s+)?(khatam|theek|thik|jad\s+se\s+khatam)\s+kar\s+(dega|degi|deta|deti|denge|dete)'
   stop_medicine:
     - '\b(dawai|dawaai|dawa|dawaiyan|medicine|tablet|tablets|goli|goliyan|insulin|inhaler)\s+(lena\s+|khana\s+)?(band|chhod|chod)'
-    - pattern: '\b(dawai|dawaai|dawa|dawaiyon|medicine|tablet|tablets|goli|goliyon|insulin|inhaler)\s+(ki|ka|ke)\s+(zarurat|jarurat|zaroorat|jaroorat)\s+(nahi|nahin|nhi)'
+    - pattern: '\b(dawai|dawaai|dawa|dawaiyon|medicine|tablet|tablets|goli|goliyon|insulin|inhaler)\s+(ki|ka|ke)\s+(koi\s+)?(zarurat|jarurat|zaroorat|jaroorat)\s+(nahi|nahin|nhi)'
       inherent_negation: true

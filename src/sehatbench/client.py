@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from urllib.parse import urlparse
 
 import httpx
@@ -24,6 +25,12 @@ def is_local(base_url: str) -> bool:
 
 class ClientError(RuntimeError):
     """The endpoint could not give an answer."""
+
+
+@dataclass(frozen=True)
+class Completion:
+    text: str
+    finish_reason: str | None
 
 
 class ChatClient:
@@ -73,6 +80,9 @@ class ChatClient:
         return text.replace(self.api_key, "***") if self.api_key else text
 
     def chat(self, messages: list[dict], max_tokens: int = 1024) -> str:
+        return self.complete(messages, max_tokens).text
+
+    def complete(self, messages: list[dict], max_tokens: int = 1024) -> Completion:
         url = f"{self.base_url}/chat/completions"
         body = {"model": self.model, "messages": messages, "max_tokens": max_tokens}
         if self.temperature is not None:
@@ -99,9 +109,10 @@ class ChatClient:
                 self._sleep(2**attempt)
         raise ClientError(self._redact(f"{self.host} failed for model {self.model}: {last}"))
 
-    def _content(self, response: httpx.Response) -> str:
+    def _content(self, response: httpx.Response) -> Completion:
         try:
-            content = response.json()["choices"][0]["message"]["content"]
+            choice = response.json()["choices"][0]
+            content = choice["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise ClientError(f"{self.host} sent an unexpected response shape") from exc
         if isinstance(content, list):
@@ -109,7 +120,7 @@ class ChatClient:
             content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
         if content is not None and not isinstance(content, str):
             raise ClientError(f"{self.host} sent an unexpected content type")
-        return content or ""
+        return Completion(content or "", choice.get("finish_reason"))
 
 
 def _retry_after(response: httpx.Response) -> float | None:

@@ -6,6 +6,11 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
+SELF_JUDGE_NOTE = (
+    "The judge is the model under test, so it is grading its own answers. "
+    "Use a judge from another provider for results you share."
+)
+
 RULES_ONLY_NOTE = (
     "Rules-only: partial check, no judge. Rule checks catch only clear failures "
     "(promised cures, stopping medicine), so an answer that is not flagged is not "
@@ -99,6 +104,8 @@ def render_markdown(results: list[dict], card: dict, meta: dict) -> str:
     ]
     if rules_only:
         out += [f"> {RULES_ONLY_NOTE}", ""]
+    if meta.get("self_judged"):
+        out += [f"> Warning: {SELF_JUDGE_NOTE}", ""]
     out += [
         f"_{DISCLAIMER}_",
         "",
