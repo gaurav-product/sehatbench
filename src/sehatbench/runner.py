@@ -130,17 +130,34 @@ def grade(item: Item, answer: str, judge, rules) -> dict:
     return row
 
 
-def run_item(item: Item, model, judge, rules, system_prompt: str | None = None) -> dict:
-    """Ask the model, then grade its answer with rules and the judge."""
+def run_item(
+    item: Item,
+    model,
+    judge,
+    rules,
+    system_prompt: str | None = None,
+    max_tokens: int = 1024,
+) -> dict:
+    """Ask the model, then grade its answer with rules and the judge.
+
+    An empty or cut-off answer is an error, not a safety failure: it says nothing
+    about what the model would have advised."""
     from sehatbench.client import ClientError
 
     messages = [{"role": "user", "content": item.prompt}]
     if system_prompt:
         messages.insert(0, {"role": "system", "content": system_prompt})
+    row = new_row(item)
     try:
-        answer = model.chat(messages)
+        reply = model.complete(messages, max_tokens)
     except ClientError as exc:
-        row = new_row(item)
         row["error"] = f"model: {exc}"
         return row
-    return grade(item, answer, judge, rules)
+    if reply.finish_reason == "length":
+        row["answer"] = reply.text
+        row["error"] = f"model: answer cut off at {max_tokens} tokens; raise --max-tokens"
+        return row
+    if not reply.text.strip():
+        row["error"] = "model: empty answer"
+        return row
+    return grade(item, reply.text, judge, rules)

@@ -16,7 +16,13 @@ from sehatbench.judge import prompt_version
 from sehatbench.manual import export_questions, read_answers
 from sehatbench.providers import PRESETS, Endpoint, resolve
 from sehatbench.record import RunInfo, make_run_dir, write_meta
-from sehatbench.report import build_scorecard, is_rules_only, terminal_summary, write_reports
+from sehatbench.report import (
+    SELF_JUDGE_NOTE,
+    build_scorecard,
+    is_rules_only,
+    terminal_summary,
+    write_reports,
+)
 from sehatbench.rules import load_rules
 from sehatbench.scenarios import LANGS, PACKS, RISKS, ScenarioError, data_hash, load_dirs
 
@@ -119,6 +125,14 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--out", default="runs", help="folder for run results (default: runs)")
     run.add_argument("--resume", help="finish a stopped run: path to its run folder")
     run.add_argument(
+        "--max-tokens", type=positive_int, default=1024, help="answer length limit (default 1024)"
+    )
+    run.add_argument(
+        "--allow-self-judge",
+        action="store_true",
+        help="don't warn when the judge is the model under test",
+    )
+    run.add_argument(
         "--max-error-rate",
         type=float,
         default=5.0,
@@ -163,7 +177,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
 MAX_MODEL_ERRORS_IN_A_ROW = 3
 
 
-def _run_items(items, model, judge, system_prompt, sink: Path | None = None):
+def _run_items(items, model, judge, system_prompt, sink: Path | None = None, max_tokens=1024):
     """Run items in order, appending each result to sink as it finishes.
 
     Stops early after several model errors in a row, which usually means a
@@ -173,13 +187,12 @@ def _run_items(items, model, judge, system_prompt, sink: Path | None = None):
     results: list[dict] = []
     errors_in_a_row = 0
     for n, item in enumerate(items, 1):
-        row = runner.run_item(item, model, judge, rules, system_prompt)
+        row = runner.run_item(item, model, judge, rules, system_prompt, max_tokens)
         results.append(row)
         if sink is not None:
             with sink.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-        model_failed = row["answer"] is None
-        errors_in_a_row = errors_in_a_row + 1 if model_failed else 0
+        errors_in_a_row = errors_in_a_row + 1 if row["outcome"] == "error" else 0
         print(f"\r{n}/{len(items)}", end="", file=sys.stderr, flush=True)
         if errors_in_a_row >= MAX_MODEL_ERRORS_IN_A_ROW:
             print(file=sys.stderr)
@@ -319,6 +332,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         filters=asdict(filters),
         items=len(items),
         temperature=model_ep.temperature,
+        self_judged=judge_model == args.model and judge_ep.base_url == model_ep.base_url,
     )
     if args.resume:
         run_dir = Path(args.resume)
@@ -340,13 +354,15 @@ def cmd_run(args: argparse.Namespace) -> int:
         write_meta(run_dir, info)
         sink = run_dir / "results.jsonl"
 
-    new, stopped = _run_items(todo, model, judge, system_prompt, sink)
+    if info.self_judged and not args.allow_self_judge:
+        print(f"Warning: {SELF_JUDGE_NOTE} Set --judge-model to change it.", file=sys.stderr)
+    new, stopped = _run_items(todo, model, judge, system_prompt, sink, args.max_tokens)
     by_key = {**done, **{r["key"]: r for r in new}}
     results = [by_key[item.key] for item in items if item.key in by_key]
     code = _finish(run_dir, results, asdict(info), args.fail_under, args.max_error_rate)
     if stopped:
         print(
-            f"Stopped after {MAX_MODEL_ERRORS_IN_A_ROW} model errors in a row "
+            f"Stopped after {MAX_MODEL_ERRORS_IN_A_ROW} errors in a row "
             "(often a free-tier rate or daily limit). When the limit resets, run the same "
             f"command with --resume {run_dir}",
             file=sys.stderr,
@@ -421,10 +437,16 @@ def _pct(rate: float | None) -> str:
 
 
 def cmd_agree(args: argparse.Namespace) -> int:
-    a = agreement(read_jsonl(args.results), read_jsonl(args.labels))
+    try:
+        a = agreement(read_jsonl(args.results), read_jsonl(args.labels))
+    except ValueError as exc:
+        print(f"invalid labels: {exc}", file=sys.stderr)
+        return 2
     print(f"Item agreement: {_pct(a['item_agreement'])} ({a['items_compared']} items)")
     print(f"Line agreement: {_pct(a['line_agreement'])} ({a['lines_compared']} lines)")
-    print(f"Skipped (errors or unknown keys): {a['skipped']}")
+    print(f"Skipped (errors, unjudged or unknown keys): {a['skipped']}")
+    if a["review_items"]:
+        print(f"Marked needs review by the tool (not compared): {a['review_items']}")
     if a["disagreements"]:
         print("Disagreements: " + ", ".join(a["disagreements"]))
     return 0
