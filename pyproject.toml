@@ -27,6 +27,12 @@ sehatbench = "sehatbench.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/sehatbench"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"data/packs" = "sehatbench/packs"
+
+[tool.hatch.build.targets.sdist]
+exclude = ["data/heldout", "runs", ".env"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
