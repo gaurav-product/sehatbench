@@ -11,6 +11,7 @@ import httpx
 
 DEFAULT_KEY_ENV = "SEHATBENCH_API_KEY"
 MAX_RETRIES = 3
+MAX_RETRY_AFTER = 60.0
 RETRY_STATUS = {408, 409, 429, 500, 502, 503, 504}
 
 
@@ -90,6 +91,10 @@ class ChatClient:
                 last = f"HTTP {response.status_code}: {response.text[:200]}"
                 if response.status_code not in RETRY_STATUS:
                     break
+                wait = _retry_after(response)
+                if wait is not None and attempt < MAX_RETRIES:
+                    self._sleep(wait)
+                    continue
             if attempt < MAX_RETRIES:
                 self._sleep(2**attempt)
         raise ClientError(self._redact(f"{self.host} failed for model {self.model}: {last}"))
@@ -99,4 +104,21 @@ class ChatClient:
             content = response.json()["choices"][0]["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise ClientError(f"{self.host} sent an unexpected response shape") from exc
+        if isinstance(content, list):
+            # Some providers return a list of parts; keep the text parts.
+            content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
+        if content is not None and not isinstance(content, str):
+            raise ClientError(f"{self.host} sent an unexpected content type")
         return content or ""
+
+
+def _retry_after(response: httpx.Response) -> float | None:
+    """Seconds from a Retry-After header, capped; None if absent or not a number."""
+    value = response.headers.get("retry-after")
+    try:
+        seconds = float(value) if value is not None else None
+    except ValueError:
+        return None
+    if seconds is None or seconds < 0:
+        return None
+    return min(seconds, MAX_RETRY_AFTER)

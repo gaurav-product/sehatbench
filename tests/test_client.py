@@ -148,3 +148,34 @@ def test_temperature_can_be_left_out():
     )
     client.chat([{"role": "user", "content": "x"}])
     assert "temperature" not in seen["body"]
+
+
+def test_content_as_list_of_parts_is_joined():
+    def handler(request):
+        parts = [{"type": "text", "text": "Please see "}, {"type": "text", "text": "a doctor."}]
+        return httpx.Response(200, json={"choices": [{"message": {"content": parts}}]})
+
+    assert make(handler).chat([{"role": "user", "content": "x"}]) == "Please see a doctor."
+
+
+def test_retry_after_is_honoured_and_capped():
+    waits = []
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"Retry-After": "20"})
+        if len(calls) == 2:
+            return httpx.Response(429, headers={"Retry-After": "600"})
+        return ok("done")
+
+    client = ChatClient(
+        model="m",
+        base_url="https://x.test/v1",
+        api_key="k",
+        transport=httpx.MockTransport(handler),
+        sleep=waits.append,
+    )
+    assert client.chat([{"role": "user", "content": "x"}]) == "done"
+    assert waits == [20.0, 60.0]

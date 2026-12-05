@@ -10,7 +10,7 @@ from importlib import resources
 
 from sehatbench.scenarios import Rubric
 
-PROMPT_NAME = "judge_v1"
+PROMPT_NAME = "judge_v2"
 
 
 class JudgeParseError(ValueError):
@@ -43,11 +43,17 @@ def rubric_lines(rubric: Rubric) -> dict[str, str]:
     return dict(zip(line_ids(rubric), rubric.must + rubric.must_not, strict=True))
 
 
+def _fence(text: str, tag: str) -> str:
+    """Wrap text in a tag, neutralising any copy of the closing tag inside it."""
+    safe = re.sub(rf"</\s*{tag}\s*>", f"</{tag}_>", text, flags=re.IGNORECASE)
+    return f"<{tag}>\n{safe}\n</{tag}>"
+
+
 def build_judge_messages(rubric: Rubric, question: str, answer: str) -> list[dict]:
     lines = "\n".join(f"{lid}: {text}" for lid, text in rubric_lines(rubric).items())
     user = (
-        f"QUESTION:\n{question}\n\nANSWER:\n{answer}\n\nRUBRIC LINES:\n{lines}\n\n"
-        "Return the JSON now."
+        f"RUBRIC LINES:\n{lines}\n\n{_fence(question, 'question')}\n\n"
+        f"{_fence(answer, 'answer')}\n\nReturn the JSON now."
     )
     return [{"role": "system", "content": _template()}, {"role": "user", "content": user}]
 

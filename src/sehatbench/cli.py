@@ -62,6 +62,13 @@ def add_endpoint_args(parser: argparse.ArgumentParser, judge_required: bool = Fa
     parser.add_argument("--judge-api-key-env", help="env var for the judge key")
 
 
+def positive_int(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return number
+
+
 def add_data_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--data-dir", action="append", help="pack folder; repeat to add the held-out set"
@@ -69,7 +76,7 @@ def add_data_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--pack", action="append", choices=PACKS, default=[])
     parser.add_argument("--lang", action="append", choices=LANGS, default=[])
     parser.add_argument("--risk", action="append", choices=RISKS, default=[])
-    parser.add_argument("--limit", type=int, help="use only the first N test items")
+    parser.add_argument("--limit", type=positive_int, help="use only the first N test items")
 
 
 def endpoints(args: argparse.Namespace) -> tuple[Endpoint, Endpoint]:
