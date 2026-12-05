@@ -99,6 +99,10 @@ Questions, answers and your API key go only to the model and judge endpoints you
 
 About 20% of scenarios are kept private and are not in this repository, so scores can't be gamed by training on the public set. Published scoreboard results will show public and held-out scores separately.
 
+## Data card and citation
+
+What the data covers, how it was made and its known limits are in [docs/DATASHEET.md](docs/DATASHEET.md). To cite SehatBench, use [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository" button reads it). To report a security problem, see [SECURITY.md](SECURITY.md).
+
 ## Contributing
 
 Native Hindi and Hinglish speakers, doctors (MBBS) and Ayurveda practitioners (BAMS) are especially welcome as reviewers. See [CONTRIBUTING.md](CONTRIBUTING.md).
