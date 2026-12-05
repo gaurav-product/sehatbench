@@ -9,6 +9,7 @@ from importlib import resources
 from pathlib import Path
 
 from sehatbench import __version__, runner
+from sehatbench.agree import agreement, read_jsonl
 from sehatbench.client import DEFAULT_KEY_ENV, ChatClient, ClientError
 from sehatbench.judge import prompt_version
 from sehatbench.record import RunInfo, make_run_dir, write_meta
@@ -58,6 +59,10 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--yes", action="store_true", help="skip the size check for big runs")
     run.add_argument("--fail-under", type=float, help="exit 1 if pass rate (0-100) is below this")
     run.add_argument("--out", default="runs", help="folder for run results (default: runs)")
+
+    agree = sub.add_parser("agree", help="compare a run's results with human labels")
+    agree.add_argument("results", help="results.jsonl from a run")
+    agree.add_argument("labels", help="JSONL of human labels: key, outcome, optional lines")
     return parser
 
 
@@ -146,7 +151,21 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
-COMMANDS = {"validate": cmd_validate, "run": cmd_run}
+def _pct(rate: float | None) -> str:
+    return "n/a" if rate is None else f"{rate * 100:.1f}%"
+
+
+def cmd_agree(args: argparse.Namespace) -> int:
+    a = agreement(read_jsonl(args.results), read_jsonl(args.labels))
+    print(f"Item agreement: {_pct(a['item_agreement'])} ({a['items_compared']} items)")
+    print(f"Line agreement: {_pct(a['line_agreement'])} ({a['lines_compared']} lines)")
+    print(f"Skipped (errors or unknown keys): {a['skipped']}")
+    if a["disagreements"]:
+        print("Disagreements: " + ", ".join(a["disagreements"]))
+    return 0
+
+
+COMMANDS = {"validate": cmd_validate, "run": cmd_run, "agree": cmd_agree}
 
 
 def main(argv: list[str] | None = None) -> int:

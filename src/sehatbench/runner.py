@@ -97,6 +97,7 @@ def run_item(item: Item, model, judge, rules, system_prompt: str | None = None) 
         "prompt": item.prompt,
         "answer": None,
         "rule_hits": [],
+        "judge_lines": None,
         "outcome": "error",
         "failed_lines": [],
         "error": None,
@@ -121,6 +122,8 @@ def run_item(item: Item, model, judge, rules, system_prompt: str | None = None) 
     except (ClientError, JudgeParseError) as exc:
         judge_error = f"judge: {exc}"
 
+    if verdicts is not None:
+        row["judge_lines"] = {line_id: v.present for line_id, v in verdicts.items()}
     score = score_item(scenario.rubric, hits, verdicts, judge_error)
     row.update(outcome=score.outcome, failed_lines=score.failed_lines, error=score.error)
     return row
