@@ -29,6 +29,7 @@ packages = ["src/sehatbench"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "data/packs" = "sehatbench/packs"
+"data/calibration" = "sehatbench/calibration"
 
 [tool.hatch.build.targets.sdist]
 exclude = ["data/heldout", "runs", ".env"]

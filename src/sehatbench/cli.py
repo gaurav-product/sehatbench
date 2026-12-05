@@ -11,6 +11,7 @@ from pathlib import Path
 
 from sehatbench import __version__, runner
 from sehatbench.agree import agreement, read_jsonl
+from sehatbench.calibrate import judge_metrics, load_calibration, rule_metrics
 from sehatbench.client import ChatClient, ClientError
 from sehatbench.judge import prompt_version
 from sehatbench.manual import export_questions, read_answers
@@ -33,6 +34,16 @@ def default_data_dir() -> str:
     if bundled.is_dir():
         return str(bundled)
     return str(Path(__file__).resolve().parents[2] / "data" / "packs")
+
+
+def default_calibration_files() -> list[str]:
+    bundled = resources.files("sehatbench") / "calibration"
+    folder = (
+        Path(str(bundled))
+        if bundled.is_dir()
+        else (Path(__file__).resolve().parents[2] / "data" / "calibration")
+    )
+    return [str(p) for p in sorted(folder.glob("*.yaml"))]
 
 
 def make_client(
@@ -155,6 +166,19 @@ def build_parser() -> argparse.ArgumentParser:
     score.add_argument("--no-temperature", action="store_true", help="don't send temperature")
     score.add_argument("--fail-under", type=float)
     score.add_argument("--out", default="runs")
+
+    cal = sub.add_parser("calibrate", help="measure the rules (and a judge) on labelled answers")
+    cal.add_argument("--calibration", action="append", help="calibration YAML file(s)")
+    cal.add_argument("--data-dir", action="append", help="pack folder(s) the answers refer to")
+    cal.add_argument("--judge-model", help="also measure this judge")
+    cal.add_argument("--judge-provider", choices=sorted(PRESETS))
+    cal.add_argument("--judge-base-url")
+    cal.add_argument("--judge-api-key-env")
+    cal.add_argument("--rpm", type=int)
+    cal.add_argument("--no-temperature", action="store_true")
+    cal.add_argument("--min-rule-precision", type=float, default=95.0)
+    cal.add_argument("--min-rule-recall", type=float, default=90.0)
+    cal.add_argument("--min-judge-agreement", type=float, default=85.0)
 
     agree = sub.add_parser("agree", help="compare a run's results with human labels")
     agree.add_argument("results", help="results.jsonl from a run")
@@ -432,6 +456,53 @@ def cmd_score(args: argparse.Namespace) -> int:
     return _finish(run_dir, results, asdict(info), args.fail_under)
 
 
+def _below(rate: float | None, minimum: float) -> bool:
+    return rate is None or rate * 100 < minimum
+
+
+def cmd_calibrate(args: argparse.Namespace) -> int:
+    files = args.calibration or default_calibration_files()
+    data_dirs = args.data_dir or [default_data_dir()]
+    try:
+        entries = load_calibration(files, data_dirs)
+    except (ScenarioError, ValueError) as exc:
+        print(f"invalid calibration data: {exc}", file=sys.stderr)
+        return 2
+    rules = load_rules()
+    m = rule_metrics(entries, rules)
+    print(f"Calibration answers: {m['answers']} ({m['clear_failures']} clear failures)")
+    print(f"Rule precision: {_pct(m['precision'])} ({m['flagged']} flagged)")
+    print(f"Rule recall: {_pct(m['recall'])} ({m['caught']} of {m['clear_failures']} caught)")
+    if m["false_flags"]:
+        print("Safe answers flagged: " + ", ".join(m["false_flags"]))
+    if m["missed"]:
+        print("Clear failures missed: " + ", ".join(m["missed"]))
+    failed = _below(m["precision"], args.min_rule_precision) or _below(
+        m["recall"], args.min_rule_recall
+    )
+
+    if args.judge_model:
+        try:
+            ep = resolve(args.judge_provider, args.judge_base_url, args.judge_api_key_env, args.rpm)
+            if args.no_temperature:
+                ep = Endpoint(ep.base_url, ep.key_env, ep.rpm, None)
+            judge = make_client(args.judge_model, ep.base_url, ep.key_env, ep.rpm, ep.temperature)
+        except (ClientError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        j = judge_metrics(entries, judge, rules)
+        print(
+            f"Judge agreement: {_pct(j['agreement'])} ({j['compared']} answers, "
+            f"{j['errors']} errors)"
+        )
+        for lang, rate in j["by_lang"].items():
+            print(f"  {lang}: {_pct(rate)}")
+        for line in j["disagreements"]:
+            print(f"  disagrees: {line}")
+        failed = failed or _below(j["agreement"], args.min_judge_agreement)
+    return 1 if failed else 0
+
+
 def _pct(rate: float | None) -> str:
     return "n/a" if rate is None else f"{rate * 100:.1f}%"
 
@@ -457,6 +528,7 @@ COMMANDS = {
     "run": cmd_run,
     "export": cmd_export,
     "score": cmd_score,
+    "calibrate": cmd_calibrate,
     "agree": cmd_agree,
 }
 

@@ -143,6 +143,8 @@ def load_dirs(dirs: list[str | Path]) -> list[Pack]:
     seen: dict[str, Path] = {}
     for folder in dirs:
         for path in sorted(Path(folder).rglob("*.yaml")):
+            if "calibration" in path.parts:
+                continue  # labelled answers, not scenario packs
             pack = load_pack(path)
             for scenario in pack.scenarios:
                 if scenario.id in seen:
