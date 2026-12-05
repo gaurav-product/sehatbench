@@ -197,6 +197,25 @@ def _load_previous(run_dir: Path, current_hash: str) -> dict[str, dict]:
     return done
 
 
+RESUME_MUST_MATCH = (
+    "model",
+    "model_host",
+    "judge_model",
+    "judge_host",
+    "judge_prompt",
+    "temperature",
+)
+
+
+def _resume_mismatch(run_dir: Path, current: dict) -> str | None:
+    """Name of the first setting that differs from the run being resumed, if any."""
+    meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    for key in RESUME_MUST_MATCH:
+        if meta.get(key, 0 if key == "temperature" else None) != current[key]:
+            return key.replace("_", " ")
+    return None
+
+
 def _load_items(args: argparse.Namespace):
     data_dirs = args.data_dir or [default_data_dir()]
     packs = load_dirs(data_dirs)
@@ -296,6 +315,14 @@ def cmd_run(args: argparse.Namespace) -> int:
     )
     if args.resume:
         run_dir = Path(args.resume)
+        mismatch = _resume_mismatch(run_dir, asdict(info))
+        if mismatch:
+            print(
+                f"cannot resume {run_dir.name}: {mismatch} differs from the original run. "
+                "Use the same settings, or start a new run.",
+                file=sys.stderr,
+            )
+            return 2
         sink = run_dir / "results.jsonl"
         sink.write_text(
             "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in done.values()),
