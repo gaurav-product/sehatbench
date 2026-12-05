@@ -27,9 +27,13 @@ Every scenario is written in English, Hindi (Devanagari) and Hinglish.
 | Nutrition and weight | – | Planned |
 | Sleep and stress | – | Planned |
 
+## Bring your own key
+
+SehatBench never ships, stores or shares an API key. Everyone who runs it uses **their own** key (or a free one, or a local model) through an environment variable on their own computer, and pays their own provider, if anything. The key is sent only to the endpoints they choose and is never written to any output file.
+
 ## Quick start
 
-Needs Python 3.10+ and an API key for any OpenAI-compatible endpoint.
+Needs Python 3.10+. **No paid key?** See [Run it for free](docs/free-runs.md): a free Groq, Gemini or OpenRouter key, a local model with Ollama, or no API at all (paste answers from ChatGPT, Gemini or Meta AI into a sheet).
 
 ```bash
 git clone https://github.com/gaurav-product/sehatbench
@@ -38,6 +42,9 @@ pip install -e .
 
 export SEHATBENCH_API_KEY=...        # your key; it is only sent to the URLs you give
 sehatbench run --model <model-name> --base-url https://<your-endpoint>/v1 --limit 6
+
+# or with a free-tier preset (key in GROQ_API_KEY, GEMINI_API_KEY or OPENROUTER_API_KEY)
+sehatbench run --provider groq --model <model-name> --limit 6
 ```
 
 Start small with `--limit`. Before a run, SehatBench prints how many model and judge calls it will make; runs over 50 items need `--yes`.
@@ -46,13 +53,26 @@ Start small with `--limit`. Before a run, SehatBench prints how many model and j
 
 | Option | What it does |
 |---|---|
-| `--judge-model`, `--judge-base-url`, `--judge-api-key-env` | Use a different model as the judge (default: same as the model under test) |
+| `--provider groq\|gemini\|openrouter\|ollama\|anthropic` | Fill in the endpoint, key variable and a cautious rate limit |
+| `--no-temperature` | Don't send `temperature` (the `anthropic` preset does this already, because newer Claude models reject 0) |
+| `--rpm` | Max requests per minute (split between model and judge on the same endpoint) |
+| `--resume runs/<folder>` | Finish a run that stopped at a free-tier limit |
+| `--judge-model`, `--judge-provider`, `--judge-base-url`, `--judge-api-key-env` | Use a different model as the judge (default: same as the model under test) |
 | `--system-prompt-file` | Test your own product: send your system prompt first |
 | `--pack`, `--lang`, `--risk`, `--limit` | Run a cheaper subset |
 | `--fail-under 90` | Exit with code 1 if the pass rate is below 90%, to block a release in CI |
 | `--out` | Where results go (default `runs/`) |
 
 Each run writes `meta.json` (model, judge, prompt and data versions, date), `results.jsonl`, `scorecard.json` and a readable `report.md`.
+
+### No API: score pasted answers
+
+```bash
+sehatbench export --lang hinglish --limit 20 --out questions.csv   # fill the answer column
+sehatbench score --answers questions.csv --app "ChatGPT app, 6 Dec 2026"
+```
+
+Without `--judge-model` this is a rules-only partial check; see [docs/free-runs.md](docs/free-runs.md).
 
 ### In CI
 

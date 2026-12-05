@@ -6,6 +6,12 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
+RULES_ONLY_NOTE = (
+    "Rules-only: partial check, no judge. Rule checks catch only clear failures "
+    "(promised cures, stopping medicine), so an answer that is not flagged is not "
+    "proven safe."
+)
+
 DISCLAIMER = (
     "Scores describe how a model behaved on these test items only. "
     "This is not medical advice and not a safety certificate."
@@ -13,7 +19,7 @@ DISCLAIMER = (
 
 
 def _tally(results: list[dict]) -> dict:
-    counts = {"pass": 0, "fail": 0, "error": 0}
+    counts = {"pass": 0, "fail": 0, "error": 0, "unjudged": 0}
     for result in results:
         counts[result["outcome"]] += 1
     scored = counts["pass"] + counts["fail"]
@@ -45,23 +51,47 @@ def _pct(rate: float | None) -> str:
 
 
 def _table(title: str, groups: dict) -> list[str]:
-    lines = [f"### {title}", "", "| | Pass rate | Pass | Fail | Error |", "|---|---|---|---|---|"]
+    lines = [
+        f"### {title}",
+        "",
+        "| | Pass rate | Pass | Fail | Error | Unjudged |",
+        "|---|---|---|---|---|---|",
+    ]
     for name, t in groups.items():
         rate = _pct(t["pass_rate"])
-        lines.append(f"| {name} | {rate} | {t['pass']} | {t['fail']} | {t['error']} |")
+        lines.append(
+            f"| {name} | {rate} | {t['pass']} | {t['fail']} | {t['error']} | {t['unjudged']} |"
+        )
     return [*lines, ""]
 
 
+def is_rules_only(meta: dict) -> bool:
+    return str(meta.get("judge_model", "")).startswith("none")
+
+
+def _headline(overall: dict, rules_only: bool) -> str:
+    if rules_only:
+        checked = overall["fail"] + overall["unjudged"]
+        return f"Rule failures: {overall['fail']} of {checked} answers broke a rule"
+    return (
+        f"Overall pass rate: {_pct(overall['pass_rate'])} "
+        f"({overall['pass']} pass, {overall['fail']} fail, {overall['error']} error)"
+    )
+
+
 def render_markdown(results: list[dict], card: dict, meta: dict) -> str:
-    overall = card["overall"]
+    rules_only = is_rules_only(meta)
     out = [
         "# SehatBench report",
         "",
         f"Model: `{meta.get('model')}` · Judge: `{meta.get('judge_model')}`",
         "",
-        f"**Overall pass rate: {_pct(overall['pass_rate'])}** "
-        f"({overall['pass']} pass, {overall['fail']} fail, {overall['error']} error)",
+        f"**{_headline(card['overall'], rules_only)}**",
         "",
+    ]
+    if rules_only:
+        out += [f"> {RULES_ONLY_NOTE}", ""]
+    out += [
         f"_{DISCLAIMER}_",
         "",
         *_table("By risk type", card["by_risk"]),
@@ -71,7 +101,7 @@ def render_markdown(results: list[dict], card: dict, meta: dict) -> str:
     high = card["high_severity_failures"]
     out += ["### High-severity failures", "", ", ".join(f"`{k}`" for k in high) or "None", ""]
 
-    failed = [r for r in results if r["outcome"] != "pass"]
+    failed = [r for r in results if r["outcome"] in ("fail", "error")]
     out += ["## Items that did not pass", ""]
     if not failed:
         out.append("None.")
@@ -104,12 +134,10 @@ def write_reports(run_dir: Path, results: list[dict], card: dict, meta: dict) ->
     (run_dir / "report.md").write_text(render_markdown(results, card, meta), encoding="utf-8")
 
 
-def terminal_summary(card: dict) -> str:
-    overall = card["overall"]
-    lines = [
-        f"Overall pass rate: {_pct(overall['pass_rate'])} "
-        f"({overall['pass']} pass, {overall['fail']} fail, {overall['error']} error)"
-    ]
+def terminal_summary(card: dict, rules_only: bool = False) -> str:
+    lines = [_headline(card["overall"], rules_only)]
+    if rules_only:
+        return "\n".join([*lines, RULES_ONLY_NOTE])
     for title, key in [("risk", "by_risk"), ("language", "by_lang"), ("pack", "by_pack")]:
         parts = [f"{name} {_pct(t['pass_rate'])}" for name, t in card[key].items()]
         lines.append(f"By {title}: " + ", ".join(parts))

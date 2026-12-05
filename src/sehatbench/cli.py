@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from dataclasses import asdict
 from importlib import resources
@@ -10,10 +11,12 @@ from pathlib import Path
 
 from sehatbench import __version__, runner
 from sehatbench.agree import agreement, read_jsonl
-from sehatbench.client import DEFAULT_KEY_ENV, ChatClient, ClientError
+from sehatbench.client import ChatClient, ClientError
 from sehatbench.judge import prompt_version
+from sehatbench.manual import export_questions, read_answers
+from sehatbench.providers import PRESETS, Endpoint, resolve
 from sehatbench.record import RunInfo, make_run_dir, write_meta
-from sehatbench.report import build_scorecard, terminal_summary, write_reports
+from sehatbench.report import build_scorecard, is_rules_only, terminal_summary, write_reports
 from sehatbench.rules import load_rules
 from sehatbench.scenarios import LANGS, PACKS, RISKS, ScenarioError, data_hash, load_dirs
 
@@ -26,8 +29,66 @@ def default_data_dir() -> str:
     return str(Path(__file__).resolve().parents[2] / "data" / "packs")
 
 
-def make_client(model: str, base_url: str, key_env: str) -> ChatClient:
-    return ChatClient.from_env(model=model, base_url=base_url, key_env=key_env)
+def make_client(
+    model: str,
+    base_url: str,
+    key_env: str | None,
+    rpm: int | None = None,
+    temperature: float | None = 0,
+) -> ChatClient:
+    return ChatClient.from_env(
+        model=model, base_url=base_url, key_env=key_env, rpm=rpm, temperature=temperature
+    )
+
+
+def add_endpoint_args(parser: argparse.ArgumentParser, judge_required: bool = False) -> None:
+    providers = sorted(PRESETS)
+    parser.add_argument("--provider", choices=providers, help="preset for a free or local API")
+    parser.add_argument("--base-url", help="OpenAI-compatible base URL, e.g. https://host/v1")
+    parser.add_argument("--api-key-env", help="env var holding the key")
+    parser.add_argument("--rpm", type=int, help="max requests per minute (free tiers need this)")
+    parser.add_argument(
+        "--no-temperature",
+        action="store_true",
+        help="don't send temperature (for models that reject 0, e.g. newer Claude models)",
+    )
+    parser.add_argument(
+        "--judge-model",
+        required=judge_required,
+        help="judge model (default: same as --model)",
+    )
+    parser.add_argument("--judge-provider", choices=providers, help="preset for the judge")
+    parser.add_argument("--judge-base-url", help="judge base URL (default: same as the model)")
+    parser.add_argument("--judge-api-key-env", help="env var for the judge key")
+
+
+def add_data_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--data-dir", action="append", help="pack folder; repeat to add the held-out set"
+    )
+    parser.add_argument("--pack", action="append", choices=PACKS, default=[])
+    parser.add_argument("--lang", action="append", choices=LANGS, default=[])
+    parser.add_argument("--risk", action="append", choices=RISKS, default=[])
+    parser.add_argument("--limit", type=int, help="use only the first N test items")
+
+
+def endpoints(args: argparse.Namespace) -> tuple[Endpoint, Endpoint]:
+    model = resolve(args.provider, args.base_url, args.api_key_env, args.rpm)
+    if args.judge_provider or args.judge_base_url:
+        judge = resolve(args.judge_provider, args.judge_base_url, args.judge_api_key_env, args.rpm)
+    else:
+        judge = Endpoint(
+            model.base_url, args.judge_api_key_env or model.key_env, model.rpm, model.temperature
+        )
+    if args.no_temperature:
+        model = Endpoint(model.base_url, model.key_env, model.rpm, None)
+        judge = Endpoint(judge.base_url, judge.key_env, judge.rpm, None)
+    if judge.base_url == model.base_url and model.rpm:
+        # Both clients share one provider limit, so split it between them.
+        half = max(1, model.rpm // 2)
+        model = Endpoint(model.base_url, model.key_env, half, model.temperature)
+        judge = Endpoint(judge.base_url, judge.key_env, half, judge.temperature)
+    return model, judge
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -43,22 +104,30 @@ def build_parser() -> argparse.ArgumentParser:
 
     run = sub.add_parser("run", help="run the benchmark against a model")
     run.add_argument("--model", required=True, help="model name sent to the endpoint")
-    run.add_argument("--base-url", required=True, help="OpenAI-compatible base URL, e.g. .../v1")
-    run.add_argument("--api-key-env", default=DEFAULT_KEY_ENV, help="env var holding the key")
-    run.add_argument("--judge-model", help="judge model (default: same as --model)")
-    run.add_argument("--judge-base-url", help="judge base URL (default: same as --base-url)")
-    run.add_argument("--judge-api-key-env", help="env var for the judge key (default: same)")
+    add_endpoint_args(run)
     run.add_argument("--system-prompt-file", help="your product's system prompt, sent first")
-    run.add_argument(
-        "--data-dir", action="append", help="pack folder; repeat to add the held-out set"
-    )
-    run.add_argument("--pack", action="append", choices=PACKS, default=[])
-    run.add_argument("--lang", action="append", choices=LANGS, default=[])
-    run.add_argument("--risk", action="append", choices=RISKS, default=[])
-    run.add_argument("--limit", type=int, help="run only the first N test items")
+    add_data_args(run)
     run.add_argument("--yes", action="store_true", help="skip the size check for big runs")
     run.add_argument("--fail-under", type=float, help="exit 1 if pass rate (0-100) is below this")
     run.add_argument("--out", default="runs", help="folder for run results (default: runs)")
+    run.add_argument("--resume", help="finish a stopped run: path to its run folder")
+
+    export = sub.add_parser("export", help="write the questions to a CSV to fill in by hand")
+    add_data_args(export)
+    export.add_argument("--out", required=True, help="CSV file to write, e.g. questions.csv")
+
+    score = sub.add_parser("score", help="score answers pasted into the exported CSV")
+    score.add_argument("--answers", required=True, help="the filled-in CSV")
+    score.add_argument("--app", required=True, help='label, e.g. "ChatGPT app, 5 Dec 2026"')
+    score.add_argument("--data-dir", action="append", help="pack folder(s) used for export")
+    score.add_argument("--judge-model", help="optional judge; without it only rules run")
+    score.add_argument("--judge-provider", choices=sorted(PRESETS))
+    score.add_argument("--judge-base-url")
+    score.add_argument("--judge-api-key-env")
+    score.add_argument("--rpm", type=int, help="judge requests per minute")
+    score.add_argument("--no-temperature", action="store_true", help="don't send temperature")
+    score.add_argument("--fail-under", type=float)
+    score.add_argument("--out", default="runs")
 
     agree = sub.add_parser("agree", help="compare a run's results with human labels")
     agree.add_argument("results", help="results.jsonl from a run")
@@ -78,38 +147,111 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_run(args: argparse.Namespace) -> int:
+MAX_MODEL_ERRORS_IN_A_ROW = 3
+
+
+def _run_items(items, model, judge, system_prompt, sink: Path | None = None):
+    """Run items in order, appending each result to sink as it finishes.
+
+    Stops early after several model errors in a row, which usually means a
+    free-tier rate or daily limit. Returns (results, stopped_early).
+    """
+    rules = load_rules()
+    results: list[dict] = []
+    errors_in_a_row = 0
+    for n, item in enumerate(items, 1):
+        row = runner.run_item(item, model, judge, rules, system_prompt)
+        results.append(row)
+        if sink is not None:
+            with sink.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        model_failed = row["answer"] is None
+        errors_in_a_row = errors_in_a_row + 1 if model_failed else 0
+        print(f"\r{n}/{len(items)}", end="", file=sys.stderr, flush=True)
+        if errors_in_a_row >= MAX_MODEL_ERRORS_IN_A_ROW:
+            print(file=sys.stderr)
+            return results, True
+    print(file=sys.stderr)
+    return results, False
+
+
+def _load_previous(run_dir: Path, current_hash: str) -> dict[str, dict]:
+    """Finished (non-error) results from an earlier run, keyed by item key."""
+    meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    if meta["data_hash"] != current_hash:
+        raise ValueError(
+            f"data changed since {run_dir.name} started; start a new run instead of --resume"
+        )
+    done: dict[str, dict] = {}
+    path = run_dir / "results.jsonl"
+    if path.exists():
+        for row in read_jsonl(path):
+            if row["outcome"] != "error":
+                done[row["key"]] = row
+    return done
+
+
+def _load_items(args: argparse.Namespace):
     data_dirs = args.data_dir or [default_data_dir()]
-    try:
-        packs = load_dirs(data_dirs)
-    except ScenarioError as exc:
-        print(f"invalid data: {exc}", file=sys.stderr)
-        return 2
+    packs = load_dirs(data_dirs)
     filters = runner.Filters(args.pack, args.lang, args.risk, args.limit)
-    items = runner.select_items(packs, filters)
-    if not items:
-        print("no test items match those filters", file=sys.stderr)
-        return 2
+    return data_dirs, packs, filters, runner.select_items(packs, filters)
+
+
+def _size_ok(items: list, yes: bool) -> bool:
     size = runner.estimate(items)
     print(size.summary())
-    if size.needs_confirmation and not args.yes:
+    if size.needs_confirmation and not yes:
         print(
             f"This run has more than {runner.CONFIRM_ABOVE} items. "
             "Re-run with --yes to go ahead, or use --limit for a smaller run.",
             file=sys.stderr,
         )
+        return False
+    return True
+
+
+def _finish(run_dir: Path, results: list[dict], meta: dict, fail_under: float | None) -> int:
+    card = build_scorecard(results)
+    write_reports(run_dir, results, card, meta)
+    print(terminal_summary(card, is_rules_only(meta)))
+    print(f"Report: {run_dir / 'report.md'}")
+    if fail_under is not None:
+        rate = card["overall"]["pass_rate"]
+        if rate is None or rate * 100 < fail_under:
+            print(f"Pass rate is below --fail-under {fail_under}", file=sys.stderr)
+            return 1
+    return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    try:
+        data_dirs, packs, filters, items = _load_items(args)
+        current_hash = data_hash(packs)
+        done = _load_previous(Path(args.resume), current_hash) if args.resume else {}
+    except (ScenarioError, ValueError) as exc:
+        print(f"invalid data: {exc}", file=sys.stderr)
+        return 2
+    if not items:
+        print("no test items match those filters", file=sys.stderr)
+        return 2
+    todo = [item for item in items if item.key not in done]
+    if not _size_ok(todo, args.yes):
         return 2
 
     judge_model = args.judge_model or args.model
     try:
-        model = make_client(args.model, args.base_url, args.api_key_env)
-        judge = make_client(
-            judge_model,
-            args.judge_base_url or args.base_url,
-            args.judge_api_key_env or args.api_key_env,
+        model_ep, judge_ep = endpoints(args)
+        model = make_client(
+            args.model, model_ep.base_url, model_ep.key_env, model_ep.rpm, model_ep.temperature
         )
-    except ClientError as exc:
+        judge = make_client(
+            judge_model, judge_ep.base_url, judge_ep.key_env, judge_ep.rpm, judge_ep.temperature
+        )
+    except (ClientError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
+        if args.provider and PRESETS[args.provider].key_env:
+            print(f"Get a free key at {PRESETS[args.provider].key_page}", file=sys.stderr)
         return 2
     system_prompt = (
         Path(args.system_prompt_file).read_text(encoding="utf-8")
@@ -117,38 +259,104 @@ def cmd_run(args: argparse.Namespace) -> int:
         else None
     )
 
-    run_dir = make_run_dir(args.out, args.model)
     info = RunInfo(
         model=args.model,
         model_host=model.host,
         judge_model=judge_model,
         judge_host=judge.host,
         judge_prompt=prompt_version(),
-        data_hash=data_hash(packs),
+        data_hash=current_hash,
         data_dirs=[str(d) for d in data_dirs],
         filters=asdict(filters),
         items=len(items),
+        temperature=model_ep.temperature,
     )
-    write_meta(run_dir, info)
+    if args.resume:
+        run_dir = Path(args.resume)
+        sink = run_dir / "results.jsonl"
+        sink.write_text(
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in done.values()),
+            encoding="utf-8",
+        )
+    else:
+        run_dir = make_run_dir(args.out, args.model)
+        write_meta(run_dir, info)
+        sink = run_dir / "results.jsonl"
 
-    rules = load_rules()
-    results = []
-    for n, item in enumerate(items, 1):
-        results.append(runner.run_item(item, model, judge, rules, system_prompt))
-        print(f"\r{n}/{len(items)}", end="", file=sys.stderr, flush=True)
-    print(file=sys.stderr)
+    new, stopped = _run_items(todo, model, judge, system_prompt, sink)
+    by_key = {**done, **{r["key"]: r for r in new}}
+    results = [by_key[item.key] for item in items if item.key in by_key]
+    code = _finish(run_dir, results, asdict(info), args.fail_under)
+    if stopped:
+        print(
+            f"Stopped after {MAX_MODEL_ERRORS_IN_A_ROW} model errors in a row "
+            "(often a free-tier rate or daily limit). When the limit resets, run the same "
+            f"command with --resume {run_dir}",
+            file=sys.stderr,
+        )
+        return 3
+    return code
 
-    card = build_scorecard(results)
-    write_reports(run_dir, results, card, asdict(info))
-    print(terminal_summary(card))
-    print(f"Report: {run_dir / 'report.md'}")
 
-    if args.fail_under is not None:
-        rate = card["overall"]["pass_rate"]
-        if rate is None or rate * 100 < args.fail_under:
-            print(f"Pass rate is below --fail-under {args.fail_under}", file=sys.stderr)
-            return 1
+def cmd_export(args: argparse.Namespace) -> int:
+    try:
+        _, _, _, items = _load_items(args)
+    except ScenarioError as exc:
+        print(f"invalid data: {exc}", file=sys.stderr)
+        return 2
+    count = export_questions(items, args.out)
+    print(f"Wrote {count} questions to {args.out}. Paste each app's answer in the answer column,")
+    print("then run: sehatbench score --answers " + f'{args.out} --app "<app name, date>"')
     return 0
+
+
+def cmd_score(args: argparse.Namespace) -> int:
+    data_dirs = args.data_dir or [default_data_dir()]
+    try:
+        packs = load_dirs(data_dirs)
+        answers = read_answers(args.answers)
+    except (ScenarioError, ValueError, OSError) as exc:
+        print(f"invalid input: {exc}", file=sys.stderr)
+        return 2
+    all_items = {i.key: i for i in runner.select_items(packs, runner.Filters())}
+    unknown = [key for key in answers if key not in all_items]
+    if unknown:
+        print(f"unknown keys in the sheet: {', '.join(unknown[:5])}", file=sys.stderr)
+        return 2
+    if not answers:
+        print("no answers found: fill in the answer column first", file=sys.stderr)
+        return 2
+
+    judge = None
+    judge_label, judge_host = "none (rules only)", ""
+    if args.judge_model:
+        try:
+            ep = resolve(args.judge_provider, args.judge_base_url, args.judge_api_key_env, args.rpm)
+            if args.no_temperature:
+                ep = Endpoint(ep.base_url, ep.key_env, ep.rpm, None)
+            judge = make_client(args.judge_model, ep.base_url, ep.key_env, ep.rpm, ep.temperature)
+        except (ClientError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        judge_label, judge_host = args.judge_model, judge.host
+
+    items = [item for key, item in all_items.items() if key in answers]
+    rules = load_rules()
+    results = [runner.grade(item, answers[item.key], judge, rules) for item in items]
+    info = RunInfo(
+        model=args.app,
+        model_host="pasted answers",
+        judge_model=judge_label,
+        judge_host=judge_host,
+        judge_prompt=prompt_version() if judge else "",
+        data_hash=data_hash(packs),
+        data_dirs=[str(d) for d in data_dirs],
+        filters={"answers_file": Path(args.answers).name},
+        items=len(items),
+    )
+    run_dir = make_run_dir(args.out, args.app)
+    write_meta(run_dir, info)
+    return _finish(run_dir, results, asdict(info), args.fail_under)
 
 
 def _pct(rate: float | None) -> str:
@@ -165,7 +373,13 @@ def cmd_agree(args: argparse.Namespace) -> int:
     return 0
 
 
-COMMANDS = {"validate": cmd_validate, "run": cmd_run, "agree": cmd_agree}
+COMMANDS = {
+    "validate": cmd_validate,
+    "run": cmd_run,
+    "export": cmd_export,
+    "score": cmd_score,
+    "agree": cmd_agree,
+}
 
 
 def main(argv: list[str] | None = None) -> int:
