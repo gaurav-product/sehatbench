@@ -15,7 +15,7 @@ import yaml
 
 RULE_LANGS = ("en", "hinglish", "hi")
 NEGATION_BEFORE = 4
-NEGATION_AFTER = 3
+NEGATION_AFTER = 6  # Hindi often negates at the end: "... ठीक करने का वादा नहीं कर सकता"
 CLAUSE_BREAK = re.compile(r"[,.;:!?।॥\n]")
 PUNCT = ".,!?;:'\"()[]।॥-—…"
 
