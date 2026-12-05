@@ -30,8 +30,12 @@ def _now(now: datetime | None) -> datetime:
 
 def make_run_dir(root: str | Path, model: str, now: datetime | None = None) -> Path:
     slug = re.sub(r"[^a-z0-9]+", "-", model.lower()).strip("-")
-    path = Path(root) / f"{_now(now).strftime('%Y%m%d-%H%M%S')}-{slug}"
-    path.mkdir(parents=True, exist_ok=False)
+    base = Path(root) / f"{_now(now).strftime('%Y%m%d-%H%M%S')}-{slug}"
+    path, n = base, 1
+    while path.exists():
+        n += 1
+        path = base.with_name(f"{base.name}-{n}")
+    path.mkdir(parents=True)
     return path
 
 

@@ -196,3 +196,24 @@ def test_no_provider_and_no_base_url_is_an_error(two_pack_dir, tmp_path, capsys)
     code = cli.main(["run", "--model", "m", "--data-dir", str(two_pack_dir)])
     assert code == 2
     assert "--base-url" in capsys.readouterr().err
+
+
+def test_missing_free_key_points_to_key_page(two_pack_dir, tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    code = cli.main(
+        [
+            "run",
+            "--provider",
+            "groq",
+            "--model",
+            "m",
+            "--data-dir",
+            str(two_pack_dir),
+            "--out",
+            str(tmp_path / "runs"),
+            "--limit",
+            "1",
+        ]
+    )
+    assert code == 2
+    assert "console.groq.com/keys" in capsys.readouterr().err

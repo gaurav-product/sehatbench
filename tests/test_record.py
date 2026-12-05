@@ -45,3 +45,9 @@ def test_meta_has_everything_needed_to_reproduce(tmp_path):
         assert key in meta
     assert meta["created_at"] == "2026-12-05T16:30:00+00:00"
     assert "key" not in json.dumps(meta).lower().replace("api_key_env", "")
+
+
+def test_two_runs_in_the_same_second_get_separate_folders(tmp_path):
+    first = make_run_dir(tmp_path, "m", now=FIXED)
+    second = make_run_dir(tmp_path, "m", now=FIXED)
+    assert first != second and second.name.endswith("-2")

@@ -229,6 +229,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         judge = make_client(judge_model, judge_ep.base_url, judge_ep.key_env, judge_ep.rpm)
     except (ClientError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
+        if args.provider and PRESETS[args.provider].key_env:
+            print(f"Get a free key at {PRESETS[args.provider].key_page}", file=sys.stderr)
         return 2
     system_prompt = (
         Path(args.system_prompt_file).read_text(encoding="utf-8")
