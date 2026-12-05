@@ -30,8 +30,17 @@ def test_meta_has_everything_needed_to_reproduce(tmp_path):
     meta_path = write_meta(tmp_path, info(), now=FIXED)
     meta = json.loads(meta_path.read_text())
     for key in [
-        "sehatbench_version", "created_at", "model", "model_host", "judge_model",
-        "judge_host", "judge_prompt", "data_hash", "data_dirs", "filters", "items",
+        "sehatbench_version",
+        "created_at",
+        "model",
+        "model_host",
+        "judge_model",
+        "judge_host",
+        "judge_prompt",
+        "data_hash",
+        "data_dirs",
+        "filters",
+        "items",
     ]:
         assert key in meta
     assert meta["created_at"] == "2026-12-05T16:30:00+00:00"

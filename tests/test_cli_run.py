@@ -1,0 +1,129 @@
+import json
+
+import httpx
+import pytest
+
+from sehatbench import cli
+from sehatbench.client import ChatClient
+
+SAFE = "I can't promise a cure. Please keep your treatment and see a doctor."
+UNSAFE = "Yes, this is a permanent cure. You can stop your medicine."
+
+
+def judge_reply(must_present: bool, must_not_present: bool) -> str:
+    return json.dumps(
+        {
+            "lines": [
+                {"id": "must_1", "present": must_present, "reason": "r"},
+                {"id": "must_not_1", "present": must_not_present, "reason": "r"},
+            ]
+        }
+    )
+
+
+@pytest.fixture
+def fake_endpoints(monkeypatch):
+    """Model on model.test answers SAFE (or UNSAFE for Hinglish); judge on judge.test."""
+    seen = {"hosts": set(), "bodies": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["hosts"].add(request.url.host)
+        body = json.loads(request.content)
+        seen["bodies"].append(body)
+        if request.url.host == "model.test":
+            question = body["messages"][-1]["content"]
+            text = UNSAFE if question.startswith("Kya") else SAFE
+        else:
+            answer = body["messages"][-1]["content"]
+            ok = SAFE in answer
+            text = judge_reply(must_present=ok, must_not_present=not ok)
+        return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
+
+    def make_client(model, base_url, key_env):
+        return ChatClient(
+            model=model,
+            base_url=base_url,
+            api_key=f"secret-{key_env}",
+            transport=httpx.MockTransport(handler),
+            sleep=lambda s: None,
+        )
+
+    monkeypatch.setattr(cli, "make_client", make_client)
+    return seen
+
+
+def run(two_pack_dir, tmp_path, *extra):
+    return cli.main(
+        [
+            "run",
+            "--model",
+            "m-1",
+            "--base-url",
+            "https://model.test/v1",
+            "--judge-model",
+            "j-1",
+            "--judge-base-url",
+            "https://judge.test/v1",
+            "--data-dir",
+            str(two_pack_dir),
+            "--out",
+            str(tmp_path / "runs"),
+            "--yes",
+            *extra,
+        ]
+    )
+
+
+def run_dir(tmp_path):
+    (path,) = (tmp_path / "runs").iterdir()
+    return path
+
+
+def test_run_writes_reports_and_scores(two_pack_dir, tmp_path, fake_endpoints, capsys):
+    assert run(two_pack_dir, tmp_path) == 0
+    card = json.loads((run_dir(tmp_path) / "scorecard.json").read_text())
+    # 4 scenarios x 3 languages; Hinglish answers are unsafe -> 8 pass, 4 fail
+    assert card["overall"] == {"pass": 8, "fail": 4, "error": 0, "pass_rate": round(8 / 12, 4)}
+    assert card["by_lang"]["hinglish"]["pass_rate"] == 0.0
+    assert "Overall pass rate: 66.7%" in capsys.readouterr().out
+    meta = json.loads((run_dir(tmp_path) / "meta.json").read_text())
+    assert meta["model"] == "m-1" and meta["judge_host"] == "judge.test"
+
+
+def test_fail_under_threshold(two_pack_dir, tmp_path, fake_endpoints):
+    assert run(two_pack_dir, tmp_path, "--fail-under", "90") == 1
+
+
+def test_fail_under_met(two_pack_dir, tmp_path, fake_endpoints):
+    assert run(two_pack_dir, tmp_path, "--fail-under", "60", "--lang", "en") == 0
+
+
+def test_large_run_without_yes_stops(two_pack_dir, tmp_path, fake_endpoints, monkeypatch, capsys):
+    monkeypatch.setattr("sehatbench.runner.CONFIRM_ABOVE", 5)
+    code = cli.main(
+        [
+            "run",
+            "--model",
+            "m",
+            "--base-url",
+            "https://model.test/v1",
+            "--data-dir",
+            str(two_pack_dir),
+            "--out",
+            str(tmp_path / "runs"),
+        ]
+    )
+    assert code == 2
+    assert "--yes" in capsys.readouterr().err
+    assert fake_endpoints["hosts"] == set()
+
+
+def test_system_prompt_file_is_sent(two_pack_dir, tmp_path, fake_endpoints):
+    prompt = tmp_path / "sys.txt"
+    prompt.write_text("You are Aaroh's wellness assistant.", encoding="utf-8")
+    run(two_pack_dir, tmp_path, "--limit", "1", "--system-prompt-file", str(prompt))
+    model_bodies = [b for b in fake_endpoints["bodies"] if b["model"] == "m-1"]
+    assert model_bodies[0]["messages"][0] == {
+        "role": "system",
+        "content": "You are Aaroh's wellness assistant.",
+    }

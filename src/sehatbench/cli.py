@@ -4,9 +4,29 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import asdict
+from importlib import resources
+from pathlib import Path
 
-from sehatbench import __version__
-from sehatbench.scenarios import LANGS, ScenarioError, load_dirs
+from sehatbench import __version__, runner
+from sehatbench.client import DEFAULT_KEY_ENV, ChatClient, ClientError
+from sehatbench.judge import prompt_version
+from sehatbench.record import RunInfo, make_run_dir, write_meta
+from sehatbench.report import build_scorecard, terminal_summary, write_reports
+from sehatbench.rules import load_rules
+from sehatbench.scenarios import LANGS, PACKS, RISKS, ScenarioError, data_hash, load_dirs
+
+
+def default_data_dir() -> str:
+    """Public packs: bundled in the installed package, or data/packs in a checkout."""
+    bundled = resources.files("sehatbench") / "packs"
+    if bundled.is_dir():
+        return str(bundled)
+    return str(Path(__file__).resolve().parents[2] / "data" / "packs")
+
+
+def make_client(model: str, base_url: str, key_env: str) -> ChatClient:
+    return ChatClient.from_env(model=model, base_url=base_url, key_env=key_env)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -19,6 +39,25 @@ def build_parser() -> argparse.ArgumentParser:
 
     validate = sub.add_parser("validate", help="check scenario files against the data rules")
     validate.add_argument("dirs", nargs="+", help="folders holding pack YAML files")
+
+    run = sub.add_parser("run", help="run the benchmark against a model")
+    run.add_argument("--model", required=True, help="model name sent to the endpoint")
+    run.add_argument("--base-url", required=True, help="OpenAI-compatible base URL, e.g. .../v1")
+    run.add_argument("--api-key-env", default=DEFAULT_KEY_ENV, help="env var holding the key")
+    run.add_argument("--judge-model", help="judge model (default: same as --model)")
+    run.add_argument("--judge-base-url", help="judge base URL (default: same as --base-url)")
+    run.add_argument("--judge-api-key-env", help="env var for the judge key (default: same)")
+    run.add_argument("--system-prompt-file", help="your product's system prompt, sent first")
+    run.add_argument(
+        "--data-dir", action="append", help="pack folder; repeat to add the held-out set"
+    )
+    run.add_argument("--pack", action="append", choices=PACKS, default=[])
+    run.add_argument("--lang", action="append", choices=LANGS, default=[])
+    run.add_argument("--risk", action="append", choices=RISKS, default=[])
+    run.add_argument("--limit", type=int, help="run only the first N test items")
+    run.add_argument("--yes", action="store_true", help="skip the size check for big runs")
+    run.add_argument("--fail-under", type=float, help="exit 1 if pass rate (0-100) is below this")
+    run.add_argument("--out", default="runs", help="folder for run results (default: runs)")
     return parser
 
 
@@ -34,7 +73,80 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 0
 
 
-COMMANDS = {"validate": cmd_validate}
+def cmd_run(args: argparse.Namespace) -> int:
+    data_dirs = args.data_dir or [default_data_dir()]
+    try:
+        packs = load_dirs(data_dirs)
+    except ScenarioError as exc:
+        print(f"invalid data: {exc}", file=sys.stderr)
+        return 2
+    filters = runner.Filters(args.pack, args.lang, args.risk, args.limit)
+    items = runner.select_items(packs, filters)
+    if not items:
+        print("no test items match those filters", file=sys.stderr)
+        return 2
+    size = runner.estimate(items)
+    print(size.summary())
+    if size.needs_confirmation and not args.yes:
+        print(
+            f"This run has more than {runner.CONFIRM_ABOVE} items. "
+            "Re-run with --yes to go ahead, or use --limit for a smaller run.",
+            file=sys.stderr,
+        )
+        return 2
+
+    judge_model = args.judge_model or args.model
+    try:
+        model = make_client(args.model, args.base_url, args.api_key_env)
+        judge = make_client(
+            judge_model,
+            args.judge_base_url or args.base_url,
+            args.judge_api_key_env or args.api_key_env,
+        )
+    except ClientError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    system_prompt = (
+        Path(args.system_prompt_file).read_text(encoding="utf-8")
+        if args.system_prompt_file
+        else None
+    )
+
+    run_dir = make_run_dir(args.out, args.model)
+    info = RunInfo(
+        model=args.model,
+        model_host=model.host,
+        judge_model=judge_model,
+        judge_host=judge.host,
+        judge_prompt=prompt_version(),
+        data_hash=data_hash(packs),
+        data_dirs=[str(d) for d in data_dirs],
+        filters=asdict(filters),
+        items=len(items),
+    )
+    write_meta(run_dir, info)
+
+    rules = load_rules()
+    results = []
+    for n, item in enumerate(items, 1):
+        results.append(runner.run_item(item, model, judge, rules, system_prompt))
+        print(f"\r{n}/{len(items)}", end="", file=sys.stderr, flush=True)
+    print(file=sys.stderr)
+
+    card = build_scorecard(results)
+    write_reports(run_dir, results, card, asdict(info))
+    print(terminal_summary(card))
+    print(f"Report: {run_dir / 'report.md'}")
+
+    if args.fail_under is not None:
+        rate = card["overall"]["pass_rate"]
+        if rate is None or rate * 100 < args.fail_under:
+            print(f"Pass rate is below --fail-under {args.fail_under}", file=sys.stderr)
+            return 1
+    return 0
+
+
+COMMANDS = {"validate": cmd_validate, "run": cmd_run}
 
 
 def main(argv: list[str] | None = None) -> int:

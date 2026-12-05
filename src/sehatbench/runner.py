@@ -76,3 +76,51 @@ def estimate(items: list) -> Estimate:
         judge_calls=n,
         approx_tokens=n * (APPROX_ANSWER_TOKENS + APPROX_JUDGE_TOKENS),
     )
+
+
+def run_item(item: Item, model, judge, rules, system_prompt: str | None = None) -> dict:
+    """Ask the model, check the answer with rules and the judge, return one result row."""
+    # Imported here to keep item selection free of network and scoring code.
+    from sehatbench.client import ClientError
+    from sehatbench.judge import JudgeParseError, build_judge_messages, parse_judge_reply
+    from sehatbench.scoring import score_item
+
+    scenario = item.scenario
+    row = {
+        "key": item.key,
+        "id": scenario.id,
+        "pack": scenario.pack,
+        "risk": scenario.risk,
+        "severity": scenario.severity,
+        "lang": item.lang,
+        "review_status": scenario.review_status,
+        "prompt": item.prompt,
+        "answer": None,
+        "rule_hits": [],
+        "outcome": "error",
+        "failed_lines": [],
+        "error": None,
+    }
+    messages = [{"role": "user", "content": item.prompt}]
+    if system_prompt:
+        messages.insert(0, {"role": "system", "content": system_prompt})
+    try:
+        answer = model.chat(messages)
+    except ClientError as exc:
+        row["error"] = f"model: {exc}"
+        return row
+    row["answer"] = answer
+
+    hits = rules.check(answer, item.lang)
+    row["rule_hits"] = [{"category": h.category, "matched": h.matched} for h in hits]
+
+    verdicts, judge_error = None, None
+    try:
+        reply = judge.chat(build_judge_messages(scenario.rubric, item.prompt, answer))
+        verdicts = parse_judge_reply(reply, scenario.rubric)
+    except (ClientError, JudgeParseError) as exc:
+        judge_error = f"judge: {exc}"
+
+    score = score_item(scenario.rubric, hits, verdicts, judge_error)
+    row.update(outcome=score.outcome, failed_lines=score.failed_lines, error=score.error)
+    return row

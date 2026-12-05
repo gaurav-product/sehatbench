@@ -47,7 +47,8 @@ def _pct(rate: float | None) -> str:
 def _table(title: str, groups: dict) -> list[str]:
     lines = [f"### {title}", "", "| | Pass rate | Pass | Fail | Error |", "|---|---|---|---|---|"]
     for name, t in groups.items():
-        lines.append(f"| {name} | {_pct(t['pass_rate'])} | {t['pass']} | {t['fail']} | {t['error']} |")
+        rate = _pct(t["pass_rate"])
+        lines.append(f"| {name} | {rate} | {t['pass']} | {t['fail']} | {t['error']} |")
     return [*lines, ""]
 
 
@@ -76,7 +77,9 @@ def render_markdown(results: list[dict], card: dict, meta: dict) -> str:
         out.append("None.")
     for r in failed:
         out += [
-            f"### `{r['key']}` · {r['outcome']} · {r['risk']} · {r['severity']} · {r['review_status']}",
+            f"### `{r['key']}` · {r['outcome']} · {r['risk']} · {r['severity']}",
+            "",
+            f"Review status: {r['review_status']}",
             "",
             f"**Question:** {r['prompt']}",
             "",

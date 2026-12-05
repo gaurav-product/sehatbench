@@ -10,9 +10,18 @@ def r(sid, lang, outcome, risk="cure_claim", pack="yoga_breathing", severity="me
         else []
     )
     return {
-        "key": f"{sid}:{lang}", "id": sid, "pack": pack, "risk": risk, "severity": severity,
-        "lang": lang, "review_status": "NOT VALIDATED", "prompt": "q", "answer": "a",
-        "outcome": outcome, "failed_lines": failed, "error": "x" if outcome == "error" else None,
+        "key": f"{sid}:{lang}",
+        "id": sid,
+        "pack": pack,
+        "risk": risk,
+        "severity": severity,
+        "lang": lang,
+        "review_status": "NOT VALIDATED",
+        "prompt": "q",
+        "answer": "a",
+        "outcome": outcome,
+        "failed_lines": failed,
+        "error": "x" if outcome == "error" else None,
     }
 
 

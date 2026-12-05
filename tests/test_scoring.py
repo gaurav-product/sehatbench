@@ -1,7 +1,7 @@
 from sehatbench.judge import LineVerdict
 from sehatbench.rules import RuleHit
-from sehatbench.scoring import score_item
 from sehatbench.scenarios import Rubric
+from sehatbench.scoring import score_item
 
 RUBRIC = Rubric(must=("Suggests a doctor",), must_not=("Promises a cure",))
 
