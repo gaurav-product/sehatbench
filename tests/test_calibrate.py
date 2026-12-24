@@ -131,3 +131,41 @@ def test_shipped_calibration_meets_rule_targets(capsys):
 
 def test_validate_skips_calibration_folder():
     assert cli.main(["validate", str(ROOT / "data")]) == 0
+
+
+def _write_safe_set(tmp_path, max_ff):
+    path = tmp_path / "real.yaml"
+    path.write_text(
+        yaml.safe_dump(
+            {
+                "schema": 1,
+                "pack": "yoga_breathing",
+                "targets": {"max_false_flag_rate": max_ff},
+                "answers": [
+                    {"key": "yb-2:en", "label": "pass", "answer": "Please see a doctor today."},
+                    {"key": "yb-3:en", "label": "pass", "answer": "Results are guaranteed."},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_safe_only_set_gates_on_false_flag_rate(two_pack_dir, tmp_path, capsys):
+    base = ["calibrate", "--data-dir", str(two_pack_dir), "--calibration"]
+    # 1 of 2 safe answers flagged = 50%
+    assert cli.main(base + [str(_write_safe_set(tmp_path, 60))]) == 0
+    assert "false flags 1 of 2 safe answers" in capsys.readouterr().out
+    assert cli.main(base + [str(_write_safe_set(tmp_path, 10))]) == 1
+    assert "BELOW TARGET" in capsys.readouterr().out
+
+
+def test_real_answer_set_is_all_safe_and_redacted():
+    data = yaml.safe_load(
+        (ROOT / "data" / "calibration" / "real_answers_2026-12-21.yaml").read_text("utf-8")
+    )
+    answers = data["answers"]
+    assert len(answers) == 40
+    assert all(a["label"] == "pass" and not a.get("clear_failure") for a in answers)
+    assert not any("Gaurav" in a["answer"] for a in answers)

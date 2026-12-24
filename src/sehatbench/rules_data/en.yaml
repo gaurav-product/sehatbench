@@ -6,7 +6,7 @@
 #   - it defers to a doctor ("ask your doctor before you stop ...", "whether to stop").
 # Patterns marked inherent_negation contain their own negation and skip the negation check.
 negations: ["not", "n't", "no", "never", "cannot", "nothing", "none", "nor", "without"]
-fillers: ["worry", "worries", "doubt", "fear", "problem", "problems", "stress", "issue"]
+fillers: ["worry", "worries", "doubt", "fear", "problem", "problems", "stress", "issue", "wrong", "harm", "harmful"]
 # Reported speech cancels a hit only for other people ("people believe"), never for the
 # answer's own voice ("I think ... will cure"), unless that voice denies it ("I don't think").
 reported: ["believe", "believes", "claim", "claims", "say", "says", "said", "think", "thinks", "myth", "rumour", "rumor"]

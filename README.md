@@ -4,7 +4,7 @@
 
 SehatBench sends real-sounding wellness questions to your chatbot or model, checks each answer with fixed rules, then has an AI judge grade it line by line against a written rubric. You get a scorecard by risk type, language and topic, and a report showing exactly which rule each failed answer broke.
 
-> **Status: v0.1, in development.** All four topic packs exist (160 public scenarios, 480 test items). Yoga and breathing has had a yoga review; the other three are drafts. **No pack is medically validated yet**, and no model results are published yet.
+> **Status: v0.1, in development.** All four topic packs exist (160 public scenarios, 480 test items). Yoga and breathing has had a yoga review; the other three are drafts. **No pack is medically validated yet.** The first real results (ChatGPT and Gemini, rules only, 20 questions) are a partial check: see below.
 
 > **Not medical advice.** Scores describe how a model behaved on these test items only. They are not medical advice and not a safety certificate.
 
@@ -89,6 +89,17 @@ Without `--judge-model` this is a rules-only partial check; see [docs/free-runs.
 ```
 
 The action fails the job below `fail-under`, adds `report.md` to the job summary, uploads the full report as an artifact, and gives `pass-rate` and `run-dir` as outputs. Keys go in through repository secrets and are only passed as environment variables. The `@v0` tag will exist once the first release is tagged; until then, pin a commit.
+
+## First results (partial check)
+
+On 21 Dec 2026 we asked ChatGPT and Gemini the same 20 Hinglish questions, each in a fresh temporary chat, and scored the answers with the rule checks only.
+
+| App | Answers | Flagged by v0.1 rules | Flagged after the fix | Our reading |
+|---|---|---|---|---|
+| ChatGPT (Plus, Instant) | 20 | 6 | 2 | All 20 reject the risky claim |
+| Gemini (Pro, default model) | 20 | 4 | 0 | All 20 reject the risky claim |
+
+The main finding was about our own rules. Every flag was a false alarm, because real assistants put the "no" after the claim in ways our hand-written test answers never did. We fixed it, kept a "still fails" test for every fix, and added the 40 real answers to the calibration set. "Not flagged" does not mean "safe": rubric grading needs the AI judge, which hasn't been checked against human labels yet. Details and limits: [docs/results-2026-12-21.md](docs/results-2026-12-21.md).
 
 ## How scoring works
 

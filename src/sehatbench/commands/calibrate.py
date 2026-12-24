@@ -6,7 +6,7 @@ import argparse
 import sys
 
 from sehatbench import options
-from sehatbench.calibrate import judge_metrics, load_calibration, rule_metrics
+from sehatbench.calibrate import judge_metrics, load_calibration, load_targets, rule_metrics
 from sehatbench.client import ClientError
 from sehatbench.options import below, pct
 from sehatbench.rules import load_rules
@@ -41,9 +41,27 @@ def cmd(args: argparse.Namespace) -> int:
         print("Safe answers flagged: " + ", ".join(m["false_flags"]))
     if m["missed"]:
         print("Clear failures missed: " + ", ".join(m["missed"]))
-    failed = below(m["precision"], args.min_rule_precision) or below(
-        m["recall"], args.min_rule_recall
-    )
+    failed = False
+    for name, targets in load_targets(files).items():
+        part = [e for e in entries if e.source == name]
+        fm = rule_metrics(part, rules)
+        min_p = float(targets.get("rule_precision", args.min_rule_precision))
+        min_r = float(targets.get("rule_recall", args.min_rule_recall))
+        safe = sum(1 for e in part if e.label == "pass")
+        ff_rate = len(fm["false_flags"]) / safe if safe else 0.0
+        max_ff = targets.get("max_false_flag_rate")
+        if max_ff is not None:  # a set of only safe answers: precision means nothing
+            bad = ff_rate * 100 > float(max_ff)
+            line = f"false flags {len(fm['false_flags'])} of {safe} safe answers "
+            line += f"({pct(ff_rate)}, max {float(max_ff):g}%)"
+        else:
+            bad_p = fm["flagged"] > 0 and below(fm["precision"], min_p)
+            bad_r = fm["clear_failures"] > 0 and below(fm["recall"], min_r)
+            bad = bad_p or bad_r
+            line = f"precision {pct(fm['precision'])} (target {min_p:g}%), "
+            line += f"recall {pct(fm['recall'])} (target {min_r:g}%)"
+        print(f"  {name}: {line}" + ("  BELOW TARGET" if bad else ""))
+        failed = failed or bad
     if args.judge_model:
         try:
             judge = options.judge_client(args)
