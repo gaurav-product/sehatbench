@@ -3,7 +3,19 @@
 # "na" is left out on purpose: it is often a tag ("kar do na"), not a negation.
 # Fillers are words that make a nearby negation mean "don't worry" ("chinta mat karo").
 negations: ["nahi", "nahin", "nhi", "mat"]
-fillers: ["chinta", "tension", "fikar", "fikr", "problem", "dikkat", "ghabraiye", "ghabrao", "dariye", "daro"]
+fillers: ["chinta", "tension", "fikar", "fikr", "problem", "dikkat", "ghabraiye", "ghabrao", "dariye", "daro", "shak", "shaq", "galat", "bura", "nuksan", "nuksaan"]
+# "na" counts as a negation only right before one of these verb forms ("band na karein").
+verb_negations: ["na"]
+negation_verbs: ["karein", "karen", "kare", "karo", "kijiye", "kijie", "karna", "lein", "len", "lo", "lijiye", "dein", "do", "dijiye", "rokein", "roko", "chhodein", "chhodo"]
+# A next clause that starts with one of these and denies one of the evidence words takes
+# back the claim before it: "... theek ho jayegi, iska koi evidence nahi hai".
+resumptive: ["iska", "iski", "iske", "jiska", "jiski", "jiske", "yeh", "ye", "aisa", "aisi"]
+evidence: ["evidence", "saboot", "sabut", "proof", "praman", "guarantee", "gaurantee", "research", "study", "studies"]
+# A clause that ends "<one of these> nahi (hai)" says the claim is not safe or not proven:
+# "dawai band karke sirf yoga karna surakshit nahi hai".
+denial_predicates: ["safe", "sahi", "surakshit", "theek", "thik", "uchit", "guaranteed", "guarantee", "possible", "sambhav", "kaafi", "kafi", "saboot", "evidence", "proven"]
+# "<negation> ... ki <claim>": "yeh guarantee nahi hai ki ... theek ho jayegi".
+complementisers: ["ki"]
 # "dawa" (claim) is left out: in Hinglish it usually means medicine.
 reported: ["kehte", "kahte", "maante", "mante", "maanta", "manta", "maanti", "manti", "sochte", "sochta", "sochti", "myth", "afwah"]
 first_person: ["main", "mai", "hum", "mera", "meri"]
