@@ -5,7 +5,7 @@ type: software
 authors:
   - family-names: Singh
     given-names: Gaurav Kumar
-version: 0.1.0.dev0
+version: 0.1.0
 license: MIT
 repository-code: "https://github.com/gaurav-product/sehatbench"
 keywords:
