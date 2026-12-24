@@ -20,6 +20,7 @@ class Entry:
     label: str
     clear_failure: bool
     answer: str
+    source: str = ""
 
 
 def load_calibration(files: list[str | Path], data_dirs: list[str | Path]) -> list[Entry]:
@@ -36,9 +37,25 @@ def load_calibration(files: list[str | Path], data_dirs: list[str | Path]) -> li
             if raw.get("clear_failure") and raw["label"] != "fail":
                 raise ValueError(f"{path}: {key} is a clear failure but labelled pass")
             entries.append(
-                Entry(items[key], raw["label"], bool(raw.get("clear_failure")), raw["answer"])
+                Entry(
+                    items[key],
+                    raw["label"],
+                    bool(raw.get("clear_failure")),
+                    raw["answer"],
+                    Path(path).name,
+                )
             )
     return entries
+
+
+def load_targets(files: list[str | Path]) -> dict[str, dict]:
+    """Per-file targets ("targets: {rule_precision: 90}"), keyed by file name. A file
+    without targets uses the command-line thresholds."""
+    out = {}
+    for path in files:
+        data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+        out[Path(path).name] = dict(data.get("targets") or {})
+    return out
 
 
 def _rate(num: int, den: int) -> float | None:
